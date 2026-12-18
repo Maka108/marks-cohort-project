@@ -86,6 +86,12 @@ _Avoid_: Cancel my purchase, reversal, unenrolment
 The end of an Enrollment by an Admin, without a Refund.
 _Avoid_: Cancellation, ban, removal
 
+### Notifications
+
+**Notification**:
+An email Cadence sends to a Learner, Instructor or Admin about something that happened to them.
+_Avoid_: Alert, message, toast
+
 ### Reserved terms
 
 **Chargeback**:
