@@ -14,6 +14,7 @@ import {
   Users,
   UsersRound,
   Moon,
+  ReceiptText,
   Sun,
   LogOut,
   Settings,
@@ -84,6 +85,12 @@ const navItems: NavItem[] = [
     label: "Manage Users",
     to: "/admin/users",
     icon: <Users className="size-4" />,
+    roles: [UserRole.Admin],
+  },
+  {
+    label: "Refund requests",
+    to: "/admin/refund-requests",
+    icon: <ReceiptText className="size-4" />,
     roles: [UserRole.Admin],
   },
   {

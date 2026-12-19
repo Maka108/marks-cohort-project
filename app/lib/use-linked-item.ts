@@ -1,8 +1,9 @@
 import { useEffect } from "react";
 
 /**
- * Scrolls the element with this DOM id into view when the page opens on it.
- * Callers mark the element themselves. Pass null when nothing is linked.
+ * Scrolls the element with this DOM id into view, for a link that names one
+ * item on the page. Does nothing when the id is null or the item is gone.
+ * Marking the item is up to the caller.
  */
 export function useLinkedItem(id: string | null) {
   useEffect(() => {

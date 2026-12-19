@@ -1,15 +1,15 @@
 import { redirect } from "react-router";
 
 /**
- * Sends a signed-out visitor to login, which returns them to this address,
- * query string included. Callers throw the result.
+ * Sends a signed-out visitor to login, which returns them to the address they
+ * asked for, query string included. Callers throw the result.
  */
 export function redirectToLogin(request: Request): Response {
   const url = new URL(request.url);
 
-  // In-app navigations fetch "<page>.data?_routes=...". Return people to the
-  // page itself, not to that data address.
-  const pathname = url.pathname.replace(/\.data$/, "");
+  // On a client-side navigation React Router fetches "/page.data?_routes=…".
+  // Returning there would show raw data, so rebuild the page's own address.
+  const pathname = url.pathname.replace(/\/_\.data$/, "/").replace(/\.data$/, "");
   url.searchParams.delete("_routes");
 
   const destination = pathname + url.search;
