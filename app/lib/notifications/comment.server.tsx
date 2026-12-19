@@ -9,6 +9,7 @@ import {
   users,
   UserRole,
 } from "~/db/schema";
+import { mutePath } from "~/lib/mute-link.server";
 import type { MutableType } from "~/lib/mute.server";
 import { notifyInBackground, type Notification } from "./delivery.server";
 import { Note } from "./note";
@@ -78,6 +79,7 @@ function questionNotifications(comment: CommentFacts): Notification[] {
       subject: `Question on "${lessonTitle}"`,
       intro: `${author.name} asked this on "${lessonTitle}" in ${courseTitle}:`,
       linkText: "Answer on the lesson page",
+      muteText: "Mute new question emails",
     }),
   ];
 }
@@ -95,6 +97,7 @@ function replyNotifications(
       subject: `Re: your question on "${lessonTitle}"`,
       intro: `${author.name} replied to your question on "${lessonTitle}":`,
       linkText: "See it on the lesson page",
+      muteText: "Mute reply emails",
     }),
   ];
 }
@@ -108,6 +111,7 @@ function commentNotification(
     subject: string;
     intro: string;
     linkText: string;
+    muteText: string;
   }
 ): Notification {
   return {
@@ -128,7 +132,13 @@ function commentNotification(
               `/courses/${courseSlug}/lessons/${lessonId}?comment=${id}`
             ),
           }}
-          footer={[`Replying to this email won't reach ${author.name}.`]}
+          footer={`Replying to this email won't reach ${author.name}.`}
+          muteLink={{
+            text: wording.muteText,
+            href: linkTo(
+              mutePath({ userId: recipient.id, type: wording.mutableType })
+            ),
+          }}
         />
       ),
     }),

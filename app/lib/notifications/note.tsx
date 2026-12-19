@@ -19,8 +19,9 @@ type NoteProps = {
   /** What the person wrote. Shown in full, with its line breaks. */
   quote: string;
   link: { text: string; href: string };
-  /** Small print that ends the note, one line each. */
-  footer: string[];
+  /** Small print that ends the note, above the Mute link. */
+  footer: string;
+  muteLink: { text: string; href: string };
 };
 
 const text = {
@@ -28,6 +29,14 @@ const text = {
   lineHeight: "24px",
   color: "#222",
   margin: "0 0 16px",
+};
+
+const smallPrint = {
+  ...text,
+  fontSize: 13,
+  lineHeight: "20px",
+  color: "#666",
+  margin: 0,
 };
 
 /**
@@ -41,6 +50,7 @@ export function Note({
   quote,
   link,
   footer,
+  muteLink,
 }: NoteProps) {
   return (
     <Html lang="en">
@@ -76,20 +86,15 @@ export function Note({
           </Text>
           <Text style={text}>Cadence</Text>
           <Section>
-            {footer.map((line) => (
-              <Text
-                key={line}
-                style={{
-                  ...text,
-                  fontSize: 13,
-                  lineHeight: "20px",
-                  color: "#666",
-                  margin: 0,
-                }}
+            <Text style={smallPrint}>{footer}</Text>
+            <Text style={smallPrint}>
+              <Link
+                href={muteLink.href}
+                style={{ color: "#666", textDecoration: "underline" }}
               >
-                {line}
-              </Text>
-            ))}
+                {muteLink.text}
+              </Link>
+            </Text>
           </Section>
         </Container>
       </Body>

@@ -1,5 +1,6 @@
 import {
   createStaticHandler,
+  isRouteErrorResponse,
   type ActionFunction,
   type LoaderFunction,
 } from "react-router";
@@ -33,33 +34,8 @@ async function sessionCookie(userId: number) {
  * Returns what the visitor gets: a redirect's `location`, or a status with the
  * loader's and action's data.
  */
-export async function visit(
-  path: string,
-  route: RouteModule,
-  { url, form, userId, country }: Visit
-) {
-  const headers = new Headers();
-  if (userId !== undefined) headers.set("Cookie", await sessionCookie(userId));
-  if (country) headers.set("CF-IPCountry", country);
-
-  // Each route types its own params, which the router's general types can't
-  // express. The router fills them in from `path`, exactly as it does live.
-  const handler = createStaticHandler([
-    {
-      id: "route",
-      path,
-      action: route.action as ActionFunction | undefined,
-      loader: route.loader as LoaderFunction | undefined,
-    },
-  ]);
-
-  const result = await handler.query(
-    new Request(new URL(url, ORIGIN), {
-      method: form ? "POST" : "GET",
-      headers,
-      body: form ? new URLSearchParams(form) : undefined,
-    })
-  );
+export async function visit(path: string, route: RouteModule, visit: Visit) {
+  const result = await toHandler(path, route).query(await toRequest(visit));
 
   if (result instanceof Response) {
     return { status: result.status, location: result.headers.get("Location") };
@@ -72,4 +48,49 @@ export async function visit(
     loaderData: result.loaderData.route,
     error: result.errors?.route,
   };
+}
+
+/**
+ * Calls a resource route, one with no page, and returns its raw response. An
+ * error the route throws comes back as a response with that status.
+ */
+export async function callResource(
+  path: string,
+  route: RouteModule,
+  visit: Visit
+): Promise<Response> {
+  try {
+    return await toHandler(path, route).queryRoute(await toRequest(visit));
+  } catch (thrown) {
+    if (thrown instanceof Response) return thrown;
+    if (isRouteErrorResponse(thrown)) {
+      return Response.json(thrown.data, { status: thrown.status });
+    }
+    throw thrown;
+  }
+}
+
+async function toRequest({ url, form, userId, country }: Visit) {
+  const headers = new Headers();
+  if (userId !== undefined) headers.set("Cookie", await sessionCookie(userId));
+  if (country) headers.set("CF-IPCountry", country);
+
+  return new Request(new URL(url, ORIGIN), {
+    method: form ? "POST" : "GET",
+    headers,
+    body: form ? new URLSearchParams(form) : undefined,
+  });
+}
+
+function toHandler(path: string, route: RouteModule) {
+  // Each route types its own params, which the router's general types can't
+  // express. The router fills them in from `path`, exactly as it does live.
+  return createStaticHandler([
+    {
+      id: "route",
+      path,
+      action: route.action as ActionFunction | undefined,
+      loader: route.loader as LoaderFunction | undefined,
+    },
+  ]);
 }

@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { render } from "react-email";
 import { Resend, type CreateEmailOptions } from "resend";
 import { z } from "zod";
+import { oneClickMutePath, withoutMuteLinks } from "~/lib/mute-link.server";
 import { readMutes, type MutableType } from "~/lib/mute.server";
 import { readEmailSettings } from "./settings.server";
 
@@ -109,7 +110,8 @@ async function send(
   { recipient, mutableType, compose }: Notification
 ) {
   const settings = readEmailSettings();
-  const content = compose((path) => new URL(path, settings.appUrl).href);
+  const linkTo: LinkTo = (path) => new URL(path, settings.appUrl).href;
+  const content = compose(linkTo);
   const subject = toSingleLine(content.subject);
   const html = await render(content.body);
   const text = await render(content.body, { plainText: true });
@@ -136,6 +138,12 @@ async function send(
     subject,
     html,
     text,
+    headers: mutableType && {
+      "List-Unsubscribe": `<${linkTo(
+        oneClickMutePath({ userId: recipient.id, type: mutableType })
+      )}>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    },
   };
   // Resend drops a repeat of a key, so a retry can't arrive as a second copy.
   const idempotencyKey = `${source.event}/${source.recordId}/${recipient.id}`;
@@ -188,12 +196,15 @@ function logFailure(
   const reason = error instanceof Error ? error.message : String(error);
   console.error(
     `[notifications] Not sent. event=${event} record=${recordId} ` +
-      `recipient=${recipient}: ${withoutApiKey(reason)}`
+      `recipient=${recipient}: ${withoutSecrets(reason)}`
   );
 }
 
-// A malformed key is quoted back in the fault that rejects it.
-function withoutApiKey(message: string) {
+// A malformed key is quoted back in the fault that rejects it, and a fault
+// about the email itself may quote the Mute link in it.
+function withoutSecrets(message: string) {
   const apiKey = process.env.RESEND_API_KEY?.trim();
-  return apiKey ? message.replaceAll(apiKey, "[RESEND_API_KEY]") : message;
+  return withoutMuteLinks(
+    apiKey ? message.replaceAll(apiKey, "[RESEND_API_KEY]") : message
+  );
 }

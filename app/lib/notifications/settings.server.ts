@@ -1,6 +1,11 @@
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 
 const LOCAL_APP_URL = "http://localhost:5173";
+
+// Stands in for a missing MUTE_SECRET while emails are only logged. It is
+// random, so that nobody can sign links for a server left on the defaults.
+const TEMPORARY_MUTE_SECRET = randomBytes(32).toString("base64url");
 
 // `NAME=` in an .env file gives an empty string. Read it as not set.
 const blankAsMissing = (value: unknown) =>
@@ -24,6 +29,8 @@ const deliverySettingsSchema = z.object({
   EMAIL_REPLY_TO: setting(z.string().trim().email()),
   APP_URL: setting(z.string().trim().url()),
 });
+
+const muteSecretSchema = z.string().trim().min(32);
 
 function parseSettings<T extends z.ZodType>(schema: T): z.infer<T> {
   const result = schema.safeParse(process.env);
@@ -56,4 +63,24 @@ export function readEmailSettings() {
     replyTo: settings.EMAIL_REPLY_TO,
     appUrl: settings.APP_URL,
   } as const;
+}
+
+/**
+ * The secret that signs Mute links. Read apart from the other settings, so a
+ * missing one can't stop the emails that have no Mute link.
+ */
+export function readMuteSecret() {
+  const { EMAIL_SENDING } = parseSettings(sendingSchema);
+
+  if (EMAIL_SENDING === "off") {
+    const { MUTE_SECRET } = parseSettings(
+      z.object({ MUTE_SECRET: setting(muteSecretSchema.optional()) })
+    );
+    return MUTE_SECRET ?? TEMPORARY_MUTE_SECRET;
+  }
+
+  const { MUTE_SECRET } = parseSettings(
+    z.object({ MUTE_SECRET: setting(muteSecretSchema) })
+  );
+  return MUTE_SECRET;
 }

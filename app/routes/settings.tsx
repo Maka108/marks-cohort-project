@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import type { Route } from "./+types/settings";
 import { redirectToLogin } from "~/lib/login-redirect";
+import { MUTE_LABELS } from "~/lib/mute-labels";
 import {
   MUTABLE_TYPES,
   readMutes,
@@ -43,17 +44,6 @@ const settingsSchema = z.discriminatedUnion("intent", [
     muted: z.enum(["true", "false"]).transform((value) => value === "true"),
   }),
 ]);
-
-const MUTE_LABELS: Record<MutableType, { title: string; detail: string }> = {
-  newQuestion: {
-    title: "New questions",
-    detail: "When someone asks a question on one of your courses.",
-  },
-  reply: {
-    title: "Replies",
-    detail: "When someone replies to a question you asked.",
-  },
-};
 
 /** Only Instructors are sent questions, so only they can Mute them. */
 function getMutableTypes(role: UserRole) {

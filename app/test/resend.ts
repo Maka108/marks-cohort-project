@@ -23,6 +23,7 @@ export const TEST_SETTINGS = {
   EMAIL_FROM: "hello@notifications.cadence.test",
   EMAIL_REPLY_TO: "support@cadence.test",
   APP_URL: "https://cadence.test",
+  MUTE_SECRET: "a-test-secret-of-thirty-two-chars",
 };
 
 /**

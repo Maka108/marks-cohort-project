@@ -113,8 +113,11 @@ The settings go in `.env`, which is gitignored. `npm run dev` and `npm start` lo
 | `EMAIL_FROM`     | When sending is on    | The address emails come from, such as `hello@notifications.example.com`. Its domain must be verified in Resend.                      |
 | `EMAIL_REPLY_TO` | When sending is on    | The address replies go to, such as `support@example.com`.                                                                            |
 | `APP_URL`        | When sending is on    | Cadence's public address, used for links, such as `https://example.com`. When sending is off it defaults to `http://localhost:5173`. |
+| `MUTE_SECRET`    | When sending is on    | Signs the Mute links in emails. At least 32 random characters: `openssl rand -hex 32`. Changing it breaks the links already sent.    |
 
 A wrong or missing setting never blocks anyone using Cadence. The email isn't sent, and the server log has an error starting with `[notifications] Not sent`.
+
+Without a `MUTE_SECRET`, question and reply emails aren't sent; the others still are. While sending is off, Mute links work without one, but only until the server restarts.
 
 ## Course Structure
 
