@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { RouterContextProvider } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("~/db", () => import("~/test/db"));
+
 import {
   courses,
   purchases,
@@ -8,32 +10,19 @@ import {
   UserRole,
   users,
 } from "~/db/schema";
-import { setCurrentUserId } from "~/lib/session";
-import { createTestDb, seedBaseData } from "~/test/setup";
+import { visit } from "~/test/browser";
+import { db, resetTestDb } from "~/test/db";
+import { seedBaseData } from "~/test/setup";
+import * as refundRequestsRoute from "./admin.refund-requests";
 
-const database = vi.hoisted(() => ({
-  current: undefined as unknown,
-}));
+const PAGE = "/admin/refund-requests";
 
-vi.mock("~/db", () => ({
-  get db() {
-    return database.current;
-  },
-}));
-
-import { loader } from "./admin.refund-requests";
-
-const PAGE = "http://localhost:3000/admin/refund-requests";
-
-let testDb: ReturnType<typeof createTestDb>;
 let base: ReturnType<typeof seedBaseData>;
 let adminId: number;
 
 beforeEach(() => {
-  testDb = createTestDb();
-  database.current = testDb;
-  base = seedBaseData(testDb);
-  adminId = testDb
+  base = seedBaseData(resetTestDb());
+  adminId = db
     .insert(users)
     .values({
       name: "Test Admin",
@@ -44,28 +33,29 @@ beforeEach(() => {
     .get().id;
 });
 
-async function visit(address: string, signedInAs: number | null) {
-  const headers = new Headers();
-  if (signedInAs !== null) {
-    const cookie = await setCurrentUserId(new Request(PAGE), signedInAs);
-    headers.set("Cookie", cookie.split(";")[0]);
-  }
-  return loader({
-    request: new Request(address, { headers }),
-    url: new URL(address),
-    params: {},
-    pattern: "/admin/refund-requests",
-    context: new RouterContextProvider(),
-  });
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+function openPage(url: string, userId?: number) {
+  return visit(PAGE, refundRequestsRoute, { url, userId });
 }
 
-async function visitRefused(address: string, signedInAs: number | null) {
-  try {
-    await visit(address, signedInAs);
-  } catch (thrown) {
-    return thrown;
-  }
-  throw new Error("Expected the page to refuse the visit.");
+async function openAsAdmin(url = PAGE) {
+  const { status, loaderData } = await openPage(url, adminId);
+  expect(status).toBe(200);
+  return loaderData;
+}
+
+/** The ids of the listed Refund requests, in the order the page shows them. */
+function listedIds(page: { refundRequests: { id: number }[] }) {
+  return page.refundRequests.map((refundRequest) => refundRequest.id);
+}
+
+function loginDestination(location: string | null) {
+  const login = new URL(location ?? "", "http://localhost");
+  expect(login.pathname).toBe("/login");
+  return login.searchParams.get("redirectTo");
 }
 
 function addRefundRequest(values: {
@@ -75,7 +65,7 @@ function addRefundRequest(values: {
   amountPaid?: number;
   purchasedAt?: string;
 }) {
-  const purchase = testDb
+  const purchase = db
     .insert(purchases)
     .values({
       userId: base.user.id,
@@ -86,7 +76,7 @@ function addRefundRequest(values: {
     .returning()
     .get();
 
-  return testDb
+  return db
     .insert(refunds)
     .values({
       purchaseId: purchase.id,
@@ -101,15 +91,15 @@ function addRefundRequest(values: {
 describe("Admin Refund requests page", () => {
   it("shows an Admin the details of a Pending Refund request", async () => {
     const id = addRefundRequest({
-      requestedAt: "2026-01-05T10:00:00.000Z",
-      purchasedAt: "2026-01-02T09:00:00.000Z",
+      requestedAt: new Date(2026, 0, 5, 10).toISOString(),
+      purchasedAt: new Date(2026, 0, 2, 9).toISOString(),
       amountPaid: 1234,
       reason: "Too advanced for me.",
     });
     // The list price moves after the Purchase; what the Learner paid doesn't.
-    testDb.update(courses).set({ price: 9900 }).run();
+    db.update(courses).set({ price: 9900 }).run();
 
-    const { refundRequests } = await visit(PAGE, adminId);
+    const { refundRequests } = await openAsAdmin();
 
     expect(refundRequests).toEqual([
       {
@@ -118,10 +108,24 @@ describe("Admin Refund requests page", () => {
         learnerEmail: "test@example.com",
         courseTitle: "Test Course",
         refundAmount: 1234,
-        purchasedAt: "2026-01-02T09:00:00.000Z",
-        requestedAt: "2026-01-05T10:00:00.000Z",
+        purchasedOn: "2 January 2026",
+        requestedOn: "5 January 2026",
         reason: "Too advanced for me.",
       },
+    ]);
+  });
+
+  it("shows dates as the day it was where the server is, as the emails do", async () => {
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    addRefundRequest({
+      purchasedAt: "2026-01-02T20:00:00.000Z",
+      requestedAt: "2026-01-05T20:00:00.000Z",
+    });
+
+    const { refundRequests } = await openAsAdmin();
+
+    expect(refundRequests).toMatchObject([
+      { purchasedOn: "3 January 2026", requestedOn: "6 January 2026" },
     ]);
   });
 
@@ -138,46 +142,42 @@ describe("Admin Refund requests page", () => {
       status: RefundStatus.Declined,
     });
 
-    const { refundRequests } = await visit(PAGE, adminId);
+    const page = await openAsAdmin();
 
-    expect(refundRequests.map((r) => r.id)).toEqual([oldest, middle, newest]);
+    expect(listedIds(page)).toEqual([oldest, middle, newest]);
   });
 
   it("opens with an empty list when nothing is Pending", async () => {
-    const { refundRequests } = await visit(PAGE, adminId);
+    const { refundRequests } = await openAsAdmin();
 
     expect(refundRequests).toEqual([]);
   });
 
   it("refuses a signed-in person who isn't an Admin", async () => {
     for (const person of [base.user, base.instructor]) {
-      expect(await visitRefused(PAGE, person.id)).toMatchObject({
-        init: { status: 403 },
-      });
+      const response = await openPage(PAGE, person.id);
+
+      expect(response.status).toBe(403);
+      expect(response.loaderData).toBeUndefined();
     }
   });
 
   it("sends a signed-out visitor to login, returning to the full address", async () => {
-    const response = await visitRefused(`${PAGE}?request=7&from=email`, null);
+    const response = await openPage(`${PAGE}?request=7&from=email`);
 
-    if (!(response instanceof Response)) throw new Error("Not a redirect.");
     expect(response.status).toBe(302);
-    const location = new URL(response.headers.get("Location") ?? "", PAGE);
-    expect(location.pathname).toBe("/login");
-    expect(location.searchParams.get("redirectTo")).toBe(
+    expect(loginDestination(response.location)).toBe(
       "/admin/refund-requests?request=7&from=email"
     );
   });
 
   it("returns to the page itself when the visit was a client-side navigation", async () => {
-    const response = await visitRefused(
-      `${PAGE}.data?request=7&_routes=routes%2Fadmin.refund-requests`,
-      null
+    const response = await openPage(
+      `${PAGE}.data?request=7&_routes=routes%2Fadmin.refund-requests`
     );
 
-    if (!(response instanceof Response)) throw new Error("Not a redirect.");
-    const location = new URL(response.headers.get("Location") ?? "", PAGE);
-    expect(location.searchParams.get("redirectTo")).toBe(
+    expect(response.status).toBe(302);
+    expect(loginDestination(response.location)).toBe(
       "/admin/refund-requests?request=7"
     );
   });
@@ -186,7 +186,7 @@ describe("Admin Refund requests page", () => {
     addRefundRequest({ requestedAt: "2026-01-01T00:00:00.000Z" });
     const named = addRefundRequest({ requestedAt: "2026-02-01T00:00:00.000Z" });
 
-    const page = await visit(`${PAGE}?request=${named}`, adminId);
+    const page = await openAsAdmin(`${PAGE}?request=${named}`);
 
     expect(page.linkedRequestId).toBe(named);
   });
@@ -201,10 +201,10 @@ describe("Admin Refund requests page", () => {
     });
 
     for (const value of [String(declined), "9999", "nonsense", ""]) {
-      const page = await visit(`${PAGE}?request=${value}`, adminId);
+      const page = await openAsAdmin(`${PAGE}?request=${value}`);
 
       expect(page.linkedRequestId).toBeNull();
-      expect(page.refundRequests.map((r) => r.id)).toEqual([pending]);
+      expect(listedIds(page)).toEqual([pending]);
     }
   });
 });

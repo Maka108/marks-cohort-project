@@ -3,7 +3,7 @@ import { db } from "~/db";
 import { coupons, courses, purchases, users } from "~/db/schema";
 import { formatPrice } from "~/lib/utils";
 import { notifyInBackground } from "./delivery.server";
-import { formatEmailDate } from "./format";
+import { formatDay } from "~/lib/format-day";
 import { Receipt } from "./receipt";
 
 function getTeamLicenceFacts(purchaseId: number) {
@@ -57,7 +57,7 @@ export function notifyTeamLicence({ purchaseId }: { purchaseId: number }) {
                 },
                 {
                   label: "Date",
-                  value: formatEmailDate(new Date(licence.purchasedAt)),
+                  value: formatDay(new Date(licence.purchasedAt)),
                 },
               ]}
               total={{ label: "Paid", value: amountPaid }}

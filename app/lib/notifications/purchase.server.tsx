@@ -2,10 +2,14 @@ import { eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { db } from "~/db";
 import { courses, purchases, users } from "~/db/schema";
-import { refundWindowLastDay } from "~/lib/refund-window";
+import {
+  REFUND_COMPLETED_PERCENT_LIMIT,
+  REFUND_WATCHED_HOURS_LIMIT,
+  refundWindowLastDay,
+} from "~/lib/refund-eligibility";
 import { formatPrice } from "~/lib/utils";
 import { notifyInBackground } from "./delivery.server";
-import { formatEmailDate } from "./format";
+import { formatDay } from "~/lib/format-day";
 import { Receipt } from "./receipt";
 
 function getPurchaseFacts(purchaseId: number) {
@@ -38,7 +42,7 @@ export function notifyPurchase({ purchaseId }: { purchaseId: number }) {
     if (!purchase) throw new Error("Purchase not found");
 
     const amountPaid = formatPrice(purchase.amountPaid);
-    const lastDay = formatEmailDate(refundWindowLastDay(purchase.purchasedAt));
+    const lastDay = formatDay(refundWindowLastDay(purchase.purchasedAt));
 
     return [
       {
@@ -54,7 +58,7 @@ export function notifyPurchase({ purchaseId }: { purchaseId: number }) {
                 { label: "Instructor", value: purchase.instructorName },
                 {
                   label: "Date",
-                  value: formatEmailDate(new Date(purchase.purchasedAt)),
+                  value: formatDay(new Date(purchase.purchasedAt)),
                 },
                 {
                   label: "Refund window",
@@ -66,7 +70,7 @@ export function notifyPurchase({ purchaseId }: { purchaseId: number }) {
                 text: "Open the course",
                 href: linkTo(`/courses/${purchase.courseSlug}`),
               }}
-              footnote="To make a Refund request, you must also have under half of the lessons completed and under two hours watched."
+              footnote={`To make a Refund request, you must also have under ${REFUND_COMPLETED_PERCENT_LIMIT}% of the lessons completed and under ${REFUND_WATCHED_HOURS_LIMIT} hours watched.`}
             />
           ),
         }),

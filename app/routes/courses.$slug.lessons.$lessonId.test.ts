@@ -1,39 +1,30 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { RouterContextProvider } from "react-router";
+
+vi.mock("~/db", () => import("~/test/db"));
+
 import * as schema from "~/db/schema";
-import { createTestDb, seedBaseData } from "~/test/setup";
-import { setCurrentUserId } from "~/lib/session";
-
-let testDb: ReturnType<typeof createTestDb>;
-
-vi.mock("~/db", () => ({
-  get db() {
-    return testDb;
-  },
-}));
-
-import { loader } from "./courses.$slug.lessons.$lessonId";
-import { action as loginAction } from "./login";
-import { action as signupAction } from "./signup";
-
-const ORIGIN = "http://localhost:3000";
+import { visit } from "~/test/browser";
+import { db, resetTestDb } from "~/test/db";
+import { seedBaseData } from "~/test/setup";
+import * as lessonRoute from "./courses.$slug.lessons.$lessonId";
+import * as loginRoute from "./login";
+import * as signupRoute from "./signup";
 
 let learnerId: number;
 let lessonId: number;
 let otherLessonId: number;
 
 beforeEach(() => {
-  testDb = createTestDb();
-  const { user, course } = seedBaseData(testDb);
+  const { user, course } = seedBaseData(resetTestDb());
   learnerId = user.id;
 
-  const mod = testDb
+  const mod = db
     .insert(schema.modules)
     .values({ courseId: course.id, title: "Module", position: 1 })
     .returning()
     .get();
   const addLesson = (title: string, position: number) =>
-    testDb
+    db
       .insert(schema.lessons)
       .values({ moduleId: mod.id, title, position })
       .returning()
@@ -41,7 +32,7 @@ beforeEach(() => {
   lessonId = addLesson("Lesson one", 1);
   otherLessonId = addLesson("Lesson two", 2);
 
-  testDb
+  db
     .insert(schema.enrollments)
     .values({ userId: learnerId, courseId: course.id })
     .run();
@@ -51,39 +42,24 @@ function lessonPath(query = "") {
   return `/courses/test-course/lessons/${lessonId}${query}`;
 }
 
-async function signedInAs(userId: number) {
-  const cookie = await setCurrentUserId(new Request(ORIGIN), userId);
-  return { Cookie: cookie.split(";")[0] };
-}
-
-function visit(
-  path: string,
-  { headers, requestPath = path }: { headers?: HeadersInit; requestPath?: string } = {}
-) {
-  return loader({
-    request: new Request(ORIGIN + requestPath, { headers }),
-    url: new URL(ORIGIN + path),
-    params: { slug: "test-course", lessonId: String(lessonId) },
-    pattern: "/courses/:slug/lessons/:lessonId",
-    context: new RouterContextProvider(),
+function openLesson(url: string, userId?: number) {
+  return visit("/courses/:slug/lessons/:lessonId", lessonRoute, {
+    url,
+    userId,
   });
 }
 
-async function redirectFrom(result: Promise<unknown>) {
-  const thrown = await result.then(
-    () => undefined,
-    (error: unknown) => error
-  );
-  if (!(thrown instanceof Response)) throw new Error("Expected a redirect");
-  expect(thrown.status).toBe(302);
-  return new URL(thrown.headers.get("Location") ?? "", ORIGIN);
+async function redirectFrom(result: ReturnType<typeof visit>) {
+  const { status, location } = await result;
+  expect(status).toBe(302);
+  return new URL(location ?? "", "http://localhost");
 }
 
 describe("a signed-out visit to a lesson", () => {
   it("goes to login and keeps the full address when it names a comment", async () => {
     const path = lessonPath("?comment=7&from=email");
 
-    const location = await redirectFrom(visit(path));
+    const location = await redirectFrom(openLesson(path));
 
     expect(location.pathname).toBe("/login");
     expect(location.searchParams.get("redirectTo")).toBe(path);
@@ -93,9 +69,9 @@ describe("a signed-out visit to a lesson", () => {
     const path = lessonPath("?comment=7");
 
     const location = await redirectFrom(
-      visit(path, {
-        requestPath: `/courses/test-course/lessons/${lessonId}.data?comment=7&_routes=routes%2Flesson`,
-      })
+      openLesson(
+        `/courses/test-course/lessons/${lessonId}.data?comment=7&_routes=routes%2Flesson`
+      )
     );
 
     expect(location.searchParams.get("redirectTo")).toBe(path);
@@ -104,36 +80,25 @@ describe("a signed-out visit to a lesson", () => {
   it.each(["", "?comment=", "?comment=abc", "?from=email"])(
     "shows the preview when it names no comment (%s)",
     async (query) => {
-      const result = await visit(lessonPath(query));
+      const { status, loaderData } = await openLesson(lessonPath(query));
 
-      expect(result.lesson.id).toBe(lessonId);
-      expect(result.canViewContent).toBe(false);
-      expect(result.comments).toEqual([]);
+      expect(status).toBe(200);
+      expect(loaderData.lesson.id).toBe(lessonId);
+      expect(loaderData.canViewContent).toBe(false);
+      expect(loaderData.comments).toEqual([]);
     }
   );
 });
 
 describe("logging in on the way to a comment", () => {
-  function submit(path: string, fields: Record<string, string>) {
-    return {
-      request: new Request(ORIGIN + path, {
-        method: "POST",
-        body: new URLSearchParams(fields),
-      }),
-      url: new URL(ORIGIN + path),
-      params: {},
-      context: new RouterContextProvider(),
-    };
-  }
-
   it("returns to the full address after login", async () => {
     const path = lessonPath("?comment=7&from=email");
-    const login = await redirectFrom(visit(path));
+    const login = await redirectFrom(openLesson(path));
 
     const destination = await redirectFrom(
-      loginAction({
-        ...submit(login.pathname + login.search, { email: "test@example.com" }),
-        pattern: "/login",
+      visit("/login", loginRoute, {
+        url: login.pathname + login.search,
+        form: { email: "test@example.com" },
       })
     );
 
@@ -142,15 +107,12 @@ describe("logging in on the way to a comment", () => {
 
   it("returns to the full address after signing up instead", async () => {
     const path = lessonPath("?comment=7&from=email");
-    const login = await redirectFrom(visit(path));
+    const login = await redirectFrom(openLesson(path));
 
     const destination = await redirectFrom(
-      signupAction({
-        ...submit(`/signup${login.search}`, {
-          name: "New Learner",
-          email: "new@example.com",
-        }),
-        pattern: "/signup",
+      visit("/signup", signupRoute, {
+        url: `/signup${login.search}`,
+        form: { name: "New Learner", email: "new@example.com" },
       })
     );
 
@@ -162,7 +124,7 @@ describe("a signed-in visit to a lesson", () => {
   function addComment(
     values: Partial<typeof schema.comments.$inferInsert> = {}
   ) {
-    return testDb
+    return db
       .insert(schema.comments)
       .values({ lessonId, userId: learnerId, body: "How?", ...values })
       .returning()
@@ -170,10 +132,13 @@ describe("a signed-in visit to a lesson", () => {
   }
 
   async function linkedComment(query: string) {
-    const headers = await signedInAs(learnerId);
-    const result = await visit(lessonPath(query), { headers });
-    expect(result.lesson.id).toBe(lessonId);
-    return result.linkedCommentId;
+    const { status, loaderData } = await openLesson(
+      lessonPath(query),
+      learnerId
+    );
+    expect(status).toBe(200);
+    expect(loaderData.lesson.id).toBe(lessonId);
+    return loaderData.linkedCommentId;
   }
 
   it("links to a question", async () => {

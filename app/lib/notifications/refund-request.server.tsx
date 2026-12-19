@@ -3,7 +3,7 @@ import { db } from "~/db";
 import { courses, purchases, refunds, UserRole, users } from "~/db/schema";
 import { formatPrice } from "~/lib/utils";
 import { notifyInBackground } from "./delivery.server";
-import { formatEmailDate } from "./format";
+import { formatDay } from "~/lib/format-day";
 import { Receipt } from "./receipt";
 
 function getRefundRequestFacts(refundRequestId: number) {
@@ -26,7 +26,7 @@ function getRefundRequestFacts(refundRequestId: number) {
   return {
     learner: facts.learner,
     courseTitle: facts.courseTitle,
-    purchasedOn: formatEmailDate(new Date(facts.purchasedAt)),
+    purchasedOn: formatDay(new Date(facts.purchasedAt)),
     refundAmount: formatPrice(facts.amountPaid),
     reason: facts.reason,
   };
@@ -72,7 +72,7 @@ export function notifyRefundRequest({
                   },
                   { label: "Course", value: courseTitle },
                   { label: "Purchased", value: purchasedOn },
-                  { label: "Your access", value: "Unchanged while Pending" },
+                  { label: "Your Enrollment", value: "Unchanged while Pending" },
                 ]}
                 total={{ label: "Refund amount", value: refundAmount }}
                 link={{

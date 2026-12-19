@@ -1,23 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("~/db", () => import("~/test/db"));
+
 import { eq } from "drizzle-orm";
 import { renderToString } from "react-dom/server";
-import { createRoutesStub, RouterContextProvider } from "react-router";
+import { createRoutesStub } from "react-router";
 import * as schema from "~/db/schema";
-import { setCurrentUserId } from "~/lib/session";
 import { waitForNotifications } from "~/lib/notifications.server";
+import { visit } from "~/test/browser";
+import { db, resetTestDb } from "~/test/db";
 import { fakeResend } from "~/test/resend";
-import { createTestDb, seedBaseData } from "~/test/setup";
-
-const database = vi.hoisted(() => ({
-  current: undefined as ReturnType<typeof createTestDb> | undefined,
-}));
-
-vi.mock("~/db", () => ({
-  get db() {
-    return database.current;
-  },
-}));
-
+import { seedBaseData } from "~/test/setup";
 import * as coursePage from "./courses.$slug";
 import * as refundRoute from "./courses.$slug.refund";
 import * as settingsPage from "./settings";
@@ -25,14 +18,11 @@ import * as settingsPage from "./settings";
 const LIST_PRICE = 10000;
 const NEW_LIST_PRICE = 15000;
 
-let testDb: ReturnType<typeof createTestDb>;
 let base: ReturnType<typeof seedBaseData>;
 let resend: ReturnType<typeof fakeResend>;
 
 beforeEach(() => {
-  testDb = createTestDb();
-  database.current = testDb;
-  base = seedBaseData(testDb);
+  base = seedBaseData(resetTestDb());
   setCoursePrice(LIST_PRICE);
   resend = fakeResend();
 });
@@ -44,7 +34,7 @@ afterEach(async () => {
 });
 
 function setCoursePrice(price: number) {
-  testDb
+  db
     .update(schema.courses)
     .set({ price })
     .where(eq(schema.courses.id, base.course.id))
@@ -52,56 +42,36 @@ function setCoursePrice(price: number) {
 }
 
 function buyCourse(purchase: { amountPaid: number; country: string }) {
-  testDb
+  db
     .insert(schema.enrollments)
     .values({ userId: base.user.id, courseId: base.course.id })
     .run();
-  testDb
+  db
     .insert(schema.purchases)
     .values({ userId: base.user.id, courseId: base.course.id, ...purchase })
     .run();
 }
 
-async function requestAsLearner(path: string, init: RequestInit = {}) {
-  const url = `http://localhost:3000${path}`;
-  const setCookie = await setCurrentUserId(new Request(url), base.user.id);
-  const cookie = setCookie.split(";")[0] ?? "";
-  return new Request(url, { ...init, headers: { Cookie: cookie } });
-}
-
 async function loadCoursePage() {
-  const request = await requestAsLearner("/courses/test-course");
-  return coursePage.loader({
-    request,
-    url: new URL(request.url),
-    params: { slug: "test-course" },
-    pattern: "/courses/:slug",
-    context: new RouterContextProvider(),
+  const { loaderData } = await visit("/courses/:slug", coursePage, {
+    url: "/courses/test-course",
+    userId: base.user.id,
   });
+  return loaderData;
 }
 
-async function makeRefundRequest() {
-  const request = await requestAsLearner("/courses/test-course/refund", {
-    method: "POST",
-    body: new URLSearchParams({ reason: "It is not what I expected." }),
-  });
-  return refundRoute.action({
-    request,
-    url: new URL(request.url),
-    params: { slug: "test-course" },
-    pattern: "/courses/:slug/refund",
-    context: new RouterContextProvider(),
+function makeRefundRequest() {
+  return visit("/courses/:slug/refund", refundRoute, {
+    url: "/courses/test-course/refund",
+    form: { reason: "It is not what I expected." },
+    userId: base.user.id,
   });
 }
 
 async function renderSettings() {
-  const request = await requestAsLearner("/settings");
-  const loaderData = await settingsPage.loader({
-    request,
-    url: new URL(request.url),
-    params: {},
-    pattern: "/settings",
-    context: new RouterContextProvider(),
+  const { loaderData } = await visit("/settings", settingsPage, {
+    url: "/settings",
+    userId: base.user.id,
   });
   const Stub = createRoutesStub([
     {

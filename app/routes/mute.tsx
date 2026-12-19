@@ -8,12 +8,10 @@ import { db } from "~/db";
 import { users } from "~/db/schema";
 import { MUTE_LABELS } from "~/lib/mute-labels";
 import { readMuteLink } from "~/lib/mute-link.server";
-import { readMutes, setMute } from "~/lib/mute.server";
+import { mutedField, readMutes, setMute } from "~/lib/mute.server";
 import { parseFormData } from "~/lib/validation";
 
-const muteSchema = z.object({
-  muted: z.enum(["true", "false"]).transform((value) => value === "true"),
-});
+const muteSchema = z.object({ muted: mutedField });
 
 export function meta() {
   return [
@@ -87,7 +85,8 @@ export default function Mute({ loaderData }: Route.ComponentProps) {
         </Card>
 
         <p className="mt-4 text-center text-sm text-muted-foreground">
-          Emails about money and access are always sent.
+          Purchase, Team licence, Claim and Refund request emails are always
+          sent.
         </p>
       </div>
     </div>

@@ -26,7 +26,7 @@ type ReceiptProps = {
 };
 
 const INK = "#171717";
-const MUTED = "#666";
+const GREY = "#666";
 const RULE = "#d4d4d4";
 
 const text = { fontSize: 14, lineHeight: "21px", margin: 0, color: INK };
@@ -70,7 +70,7 @@ export function Receipt({
               </Text>
             </Column>
             <Column align="right">
-              <Text style={{ ...text, color: MUTED }}>Cadence</Text>
+              <Text style={{ ...text, color: GREY }}>Cadence</Text>
             </Column>
           </Row>
           <Hr style={{ borderColor: INK, margin: "14px 0 6px" }} />
@@ -84,7 +84,7 @@ export function Receipt({
                     padding: "7px 12px 7px 0",
                   }}
                 >
-                  <Text style={{ ...text, color: MUTED }}>{label}</Text>
+                  <Text style={{ ...text, color: GREY }}>{label}</Text>
                 </Column>
                 <Column style={{ verticalAlign: "top", padding: "7px 0" }}>
                   <Text style={text}>{value}</Text>
@@ -123,7 +123,7 @@ export function Receipt({
           </Link>
           {footnote && (
             <Text
-              style={{ ...text, fontSize: 13, color: MUTED, marginTop: 12 }}
+              style={{ ...text, fontSize: 13, color: GREY, marginTop: 12 }}
             >
               {footnote}
             </Text>

@@ -14,6 +14,7 @@ import {
   UserRole,
   users,
 } from "~/db/schema";
+import { formatDay } from "~/lib/format-day";
 import { redirectToLogin } from "~/lib/login-redirect";
 import { getCurrentUserId } from "~/lib/session";
 import { useLinkedItem } from "~/lib/use-linked-item";
@@ -47,7 +48,12 @@ function getPendingRefundRequests() {
     .innerJoin(courses, eq(purchases.courseId, courses.id))
     .where(eq(refunds.status, RefundStatus.Requested))
     .orderBy(asc(refunds.requestedAt), asc(refunds.id))
-    .all();
+    .all()
+    .map(({ purchasedAt, requestedAt, ...refundRequest }) => ({
+      ...refundRequest,
+      purchasedOn: formatDay(new Date(purchasedAt)),
+      requestedOn: formatDay(new Date(requestedAt)),
+    }));
 }
 
 export function meta() {
@@ -79,16 +85,6 @@ export async function loader({ request, url }: Route.LoaderArgs) {
 
 function refundRequestElementId(id: number) {
   return `refund-request-${id}`;
-}
-
-// Fixed locale and time zone, so the server and the browser agree on the day.
-function formatDay(iso: string) {
-  return new Date(iso).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
 }
 
 export default function AdminRefundRequests({
@@ -172,11 +168,11 @@ export default function AdminRefundRequests({
                       </div>
                       <div>
                         <dt className="text-muted-foreground">Purchase date</dt>
-                        <dd>{formatDay(refundRequest.purchasedAt)}</dd>
+                        <dd>{refundRequest.purchasedOn}</dd>
                       </div>
                       <div>
                         <dt className="text-muted-foreground">Request date</dt>
-                        <dd>{formatDay(refundRequest.requestedAt)}</dd>
+                        <dd>{refundRequest.requestedOn}</dd>
                       </div>
                       <div className="sm:col-span-3">
                         <dt className="text-muted-foreground">Reason</dt>

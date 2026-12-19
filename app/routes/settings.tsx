@@ -7,6 +7,7 @@ import { redirectToLogin } from "~/lib/login-redirect";
 import { MUTE_LABELS } from "~/lib/mute-labels";
 import {
   MUTABLE_TYPES,
+  mutedField,
   readMutes,
   setMute,
   type MutableType,
@@ -41,7 +42,7 @@ const settingsSchema = z.discriminatedUnion("intent", [
   z.object({
     intent: z.literal("set-mute"),
     type: z.enum(MUTABLE_TYPES),
-    muted: z.enum(["true", "false"]).transform((value) => value === "true"),
+    muted: mutedField,
   }),
 ]);
 
@@ -248,8 +249,8 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
         <CardHeader>
           <h2 className="text-lg font-semibold">Notifications</h2>
           <p className="text-sm text-muted-foreground">
-            Turn a switch off to Mute that email. Emails about money and access
-            are always sent.
+            Turn a switch off to Mute that email. Purchase, Team licence, Claim
+            and Refund request emails are always sent.
           </p>
         </CardHeader>
         <CardContent className="space-y-4">

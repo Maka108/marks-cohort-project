@@ -1,4 +1,7 @@
+// The limits of Refund eligibility. A Learner must be under the last two.
 export const REFUND_WINDOW_DAYS = 14;
+export const REFUND_COMPLETED_PERCENT_LIMIT = 50;
+export const REFUND_WATCHED_HOURS_LIMIT = 2;
 
 /**
  * The last day of a Purchase's Refund window. The window is counted in whole

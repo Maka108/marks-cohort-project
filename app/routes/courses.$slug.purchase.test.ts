@@ -75,8 +75,8 @@ describe("Purchase Notification", () => {
       "Test Instructor",
       "19 December 2026",
       "Open until the end of 2 January 2027",
-      "under half of the lessons completed",
-      "under two hours watched",
+      "under 50% of the lessons completed",
+      "under 2 hours watched",
       "$49.99",
       "https://cadence.test/courses/test-course",
     ]) {

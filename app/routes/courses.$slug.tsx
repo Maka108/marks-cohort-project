@@ -46,7 +46,12 @@ import { CourseImage } from "~/components/course-image";
 import { UserAvatar } from "~/components/user-avatar";
 import { Textarea } from "~/components/ui/textarea";
 import { data, isRouteErrorResponse } from "react-router";
-import { calendarDay, refundWindowLastDay } from "~/lib/refund-window";
+import {
+  calendarDay,
+  REFUND_COMPLETED_PERCENT_LIMIT,
+  REFUND_WATCHED_HOURS_LIMIT,
+  refundWindowLastDay,
+} from "~/lib/refund-eligibility";
 import { formatDuration, formatPrice } from "~/lib/utils";
 import { renderMarkdown } from "~/lib/markdown.server";
 import { resolveCountry } from "~/lib/country.server";
@@ -364,9 +369,6 @@ function rateCourse(userId: number, courseId: number, rating: number) {
     .get();
 }
 
-const CANCEL_WATCH_LIMIT_SECONDS = 2 * 60 * 60;
-const CANCEL_COMPLETION_LIMIT = 0.5;
-
 function getPurchaseForCourse(userId: number, courseId: number) {
   return db
     .select()
@@ -449,12 +451,14 @@ function getCancellationOffer(userId: number, courseId: number) {
 
   if (lessonIds.length > 0) {
     const completedCount = getCompletedLessonCount(userId, lessonIds);
-    if (completedCount / lessonIds.length >= CANCEL_COMPLETION_LIMIT) {
+    const completedPercent = (completedCount / lessonIds.length) * 100;
+    if (completedPercent >= REFUND_COMPLETED_PERCENT_LIMIT) {
       return null;
     }
   }
 
-  if (getSecondsWatched(userId, lessonIds) >= CANCEL_WATCH_LIMIT_SECONDS) {
+  const watchedHours = getSecondsWatched(userId, lessonIds) / 60 / 60;
+  if (watchedHours >= REFUND_WATCHED_HOURS_LIMIT) {
     return null;
   }
 

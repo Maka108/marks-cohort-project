@@ -3,7 +3,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { db } from "~/db";
 import { coupons, courses, users } from "~/db/schema";
 import { notifyInBackground } from "./delivery.server";
-import { formatEmailDate } from "./format";
+import { formatDay } from "~/lib/format-day";
 import { Receipt } from "./receipt";
 
 function getClaimFacts(couponId: number) {
@@ -33,7 +33,7 @@ export function notifyClaim({ couponId }: { couponId: number }) {
   notifyInBackground({ event: "claim", recordId: couponId }, () => {
     const claim = getClaimFacts(couponId);
     if (!claim?.claimedAt) throw new Error("Claimed Seat not found");
-    const claimedOn = formatEmailDate(new Date(claim.claimedAt));
+    const claimedOn = formatDay(new Date(claim.claimedAt));
 
     return [
       {

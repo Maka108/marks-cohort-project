@@ -10,7 +10,10 @@ import { setCurrentUserId } from "~/lib/session";
 type RouteModule = { action?: unknown; loader?: unknown };
 
 type Visit = {
-  /** The address to open, query string included. */
+  /**
+   * The address to open, query string included. A link pressed inside Cadence
+   * fetches "/page.data?_routes=…" instead, and that works here too.
+   */
   url: string;
   /** Sent as a form POST. Leave out for a GET. */
   form?: Record<string, string>;
@@ -35,7 +38,9 @@ async function sessionCookie(userId: number) {
  * loader's and action's data.
  */
 export async function visit(path: string, route: RouteModule, visit: Visit) {
-  const result = await toHandler(path, route).query(await toRequest(visit));
+  const result = await toHandler(path, route).query(await toRequest(visit), {
+    normalizePath: toPagePath,
+  });
 
   if (result instanceof Response) {
     return { status: result.status, location: result.headers.get("Location") };
@@ -68,6 +73,18 @@ export async function callResource(
     }
     throw thrown;
   }
+}
+
+/** The page's own path, which the live server works out in the same way. */
+function toPagePath(request: Request) {
+  const { pathname, searchParams } = new URL(request.url);
+  searchParams.delete("_routes");
+  const search = searchParams.toString();
+  return {
+    pathname: pathname.replace(/\.data$/, ""),
+    search: search && `?${search}`,
+    hash: "",
+  };
 }
 
 async function toRequest({ url, form, userId, country }: Visit) {

@@ -19,11 +19,10 @@ import { parseFormData, parseParams } from "~/lib/validation";
 import {
   calendarDay,
   refundWindowLastDay,
+  REFUND_WATCHED_HOURS_LIMIT,
   REFUND_WINDOW_DAYS,
-} from "~/lib/refund-window";
+} from "~/lib/refund-eligibility";
 import { notifyRefundRequest } from "~/lib/notifications.server";
-
-const MAX_WATCHED_HOURS = 2;
 
 const refundParamsSchema = z.object({
   slug: z.string().min(1),
@@ -158,7 +157,7 @@ export async function action({ params, request }: Route.ActionArgs) {
     );
   }
 
-  if (watchedSeconds >= MAX_WATCHED_HOURS * 60 * 60) {
+  if (watchedSeconds >= REFUND_WATCHED_HOURS_LIMIT * 60 * 60) {
     throw data("You have watched too much of this course to cancel it.", {
       status: 403,
     });

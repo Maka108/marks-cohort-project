@@ -77,6 +77,7 @@ describe("Refund request Notifications", () => {
       "Pending",
       "Test Course",
       "14 December 2026",
+      "Your Enrollment",
       "Unchanged",
       "$49.99",
     ]) {
@@ -153,7 +154,7 @@ describe("Refund request Notifications", () => {
     expect(email.text).toContain('<img src=x onerror="alert(1)">');
   });
 
-  it("sends nothing for a Refund request that is rejected", async () => {
+  it("sends nothing for an invalid or ineligible Refund request", async () => {
     addAdmin("Alex Admin", "alex@example.com");
 
     const reasonTooShort = await makeRefundRequest("No");
