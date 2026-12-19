@@ -50,11 +50,7 @@ import { calendarDay, refundWindowLastDay } from "~/lib/refund-window";
 import { formatDuration, formatPrice } from "~/lib/utils";
 import { renderMarkdown } from "~/lib/markdown.server";
 import { resolveCountry } from "~/lib/country.server";
-import {
-  calculatePppPrice,
-  getCountryTierInfo,
-  getDiscountForCountry,
-} from "~/lib/ppp";
+import { calculatePppPrice, getCountryTierInfo } from "~/lib/ppp";
 import { parseFormData } from "~/lib/validation";
 import { MAX_RATING, MIN_RATING } from "~/lib/ratings";
 import { StarRating, StarRatingInput } from "~/components/star-rating";
@@ -435,11 +431,8 @@ function getSecondsWatched(userId: number, lessonIds: number[]) {
  * What the learner is offered if they want their money back, or null if this
  * purchase cannot be cancelled.
  */
-function getCancellationOffer(
-  userId: number,
-  course: { id: number; price: number }
-) {
-  const purchase = getPurchaseForCourse(userId, course.id);
+function getCancellationOffer(userId: number, courseId: number) {
+  const purchase = getPurchaseForCourse(userId, courseId);
 
   if (!purchase) return null;
   if (getRequestedRefund(purchase.id)) return null;
@@ -452,7 +445,7 @@ function getCancellationOffer(
 
   if (!isWithinWindow) return null;
 
-  const lessonIds = getCourseLessonIds(course.id);
+  const lessonIds = getCourseLessonIds(courseId);
 
   if (lessonIds.length > 0) {
     const completedCount = getCompletedLessonCount(userId, lessonIds);
@@ -475,12 +468,7 @@ function getCancellationOffer(
 
   if (claimedSeat) return null;
 
-  // A purchasing-power price is given back at the price that was paid, not at
-  // the list price of the course.
-  const pppDiscount = getDiscountForCountry(purchase.country);
-  const amount = pppDiscount > 0 ? purchase.amountPaid : course.price;
-
-  return { amount, lastDayInWindow };
+  return { amount: purchase.amountPaid, lastDayInWindow };
 }
 
 const ratingSchema = z.object({
@@ -521,10 +509,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     enrolled = isUserEnrolled(currentUserId, course.id);
 
     if (enrolled) {
-      cancellation = getCancellationOffer(currentUserId, {
-        id: course.id,
-        price: courseWithDetails.price,
-      });
+      cancellation = getCancellationOffer(currentUserId, course.id);
 
       progress = calculateProgress(currentUserId, course.id, false);
 

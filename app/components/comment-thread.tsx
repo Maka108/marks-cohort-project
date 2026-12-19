@@ -8,6 +8,7 @@ import { Textarea } from "~/components/ui/textarea";
 import { UserAvatar } from "~/components/user-avatar";
 import { cn, formatRelativeTime } from "~/lib/utils";
 import { MAX_COMMENT_LENGTH } from "~/lib/comments";
+import { useLinkedItem } from "~/lib/use-linked-item";
 
 // Bodies arrive pre-rendered from the server (renderComment), because comments
 // are untrusted markdown and the sanitising renderer is server-only.
@@ -28,6 +29,10 @@ export type RenderedComment = {
   };
   replies: RenderedComment[];
 };
+
+function commentElementId(commentId: number) {
+  return `comment-${commentId}`;
+}
 
 function AuthorBadge({ label }: { label: string }) {
   return (
@@ -192,12 +197,14 @@ function CommentActions({
 
 function CommentItem({
   comment,
+  linkedCommentId,
   currentUserId,
   canModerate,
   canPost,
   isReply,
 }: {
   comment: RenderedComment;
+  linkedCommentId: number | null;
   currentUserId: number | null;
   canModerate: boolean;
   canPost: boolean;
@@ -207,6 +214,7 @@ function CommentItem({
   const [replying, setReplying] = useState(false);
 
   const isAuthor = currentUserId !== null && comment.author.id === currentUserId;
+  const isLinked = comment.id === linkedCommentId;
 
   if (comment.deleted) {
     return (
@@ -216,6 +224,7 @@ function CommentItem({
         </p>
         <Replies
           comment={comment}
+          linkedCommentId={linkedCommentId}
           currentUserId={currentUserId}
           canModerate={canModerate}
           canPost={canPost}
@@ -226,7 +235,15 @@ function CommentItem({
 
   return (
     <div className={cn("py-3", isReply && "border-l pl-4")}>
-      <div className="flex items-start gap-3">
+      {/* The link target leaves out the replies, so only this comment is marked. */}
+      <div
+        id={commentElementId(comment.id)}
+        aria-current={isLinked ? "true" : undefined}
+        className={cn(
+          "flex scroll-mt-6 items-start gap-3",
+          isLinked && "rounded-md bg-primary/10 p-3 ring-2 ring-primary"
+        )}
+      >
         <UserAvatar
           name={comment.author.name}
           avatarUrl={comment.author.avatarUrl}
@@ -301,6 +318,7 @@ function CommentItem({
 
       <Replies
         comment={comment}
+        linkedCommentId={linkedCommentId}
         currentUserId={currentUserId}
         canModerate={canModerate}
         canPost={canPost}
@@ -311,11 +329,13 @@ function CommentItem({
 
 function Replies({
   comment,
+  linkedCommentId,
   currentUserId,
   canModerate,
   canPost,
 }: {
   comment: RenderedComment;
+  linkedCommentId: number | null;
   currentUserId: number | null;
   canModerate: boolean;
   canPost: boolean;
@@ -328,6 +348,7 @@ function Replies({
         <CommentItem
           key={reply.id}
           comment={reply}
+          linkedCommentId={linkedCommentId}
           currentUserId={currentUserId}
           canModerate={canModerate}
           canPost={canPost}
@@ -340,18 +361,25 @@ function Replies({
 
 export function CommentThread({
   comments,
+  linkedCommentId,
   currentUserId,
   canModerate,
   canPost,
   instructorName,
 }: {
   comments: RenderedComment[];
+  /** The comment the page was opened on: scrolled to and marked. */
+  linkedCommentId: number | null;
   currentUserId: number | null;
   /** Owning instructor or admin — may delete anyone's comment. */
   canModerate: boolean;
   canPost: boolean;
   instructorName: string;
 }) {
+  useLinkedItem(
+    linkedCommentId === null ? null : commentElementId(linkedCommentId)
+  );
+
   return (
     <Card className="mb-8">
       <CardContent className="p-6">
@@ -374,6 +402,7 @@ export function CommentThread({
               <CommentItem
                 key={comment.id}
                 comment={comment}
+                linkedCommentId={linkedCommentId}
                 currentUserId={currentUserId}
                 canModerate={canModerate}
                 canPost={canPost}
