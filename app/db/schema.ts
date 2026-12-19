@@ -51,6 +51,12 @@ export const users = sqliteTable("users", {
   role: text("role").notNull().$type<UserRole>(),
   avatarUrl: text("avatar_url"),
   bio: text("bio"),
+  newQuestionMuted: integer("new_question_muted", { mode: "boolean" })
+    .notNull()
+    .default(false),
+  replyMuted: integer("reply_muted", { mode: "boolean" })
+    .notNull()
+    .default(false),
   createdAt: text("created_at")
     .notNull()
     .$defaultFn(() => new Date().toISOString()),

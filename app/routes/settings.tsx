@@ -3,6 +3,15 @@ import { useFetcher } from "react-router";
 import { toast } from "sonner";
 import { z } from "zod";
 import type { Route } from "./+types/settings";
+import { redirectToLogin } from "~/lib/login-redirect";
+import { MUTE_LABELS } from "~/lib/mute-labels";
+import {
+  MUTABLE_TYPES,
+  mutedField,
+  readMutes,
+  setMute,
+  type MutableType,
+} from "~/lib/mute.server";
 import { getCurrentUserId } from "~/lib/session";
 import { parseFormData } from "~/lib/validation";
 import { Card, CardContent, CardHeader } from "~/components/ui/card";
@@ -22,12 +31,27 @@ import { AlertTriangle } from "lucide-react";
 import { data, isRouteErrorResponse, Link } from "react-router";
 import { db } from "~/db";
 import { and, eq } from "drizzle-orm";
-import { formatPrice } from "~/lib/utils";
+import { cn, formatPrice } from "~/lib/utils";
 
-const settingsSchema = z.object({
-  name: z.string().trim().min(1, "Name cannot be empty."),
-  bio: z.string().trim().optional(),
-});
+const settingsSchema = z.discriminatedUnion("intent", [
+  z.object({
+    intent: z.literal("save-profile"),
+    name: z.string().trim().min(1, "Name cannot be empty."),
+    bio: z.string().trim().optional(),
+  }),
+  z.object({
+    intent: z.literal("set-mute"),
+    type: z.enum(MUTABLE_TYPES),
+    muted: mutedField,
+  }),
+]);
+
+/** Only Instructors are sent questions, so only they can Mute them. */
+function getMutableTypes(role: UserRole) {
+  return MUTABLE_TYPES.filter(
+    (type) => type !== "newQuestion" || role === UserRole.Instructor
+  );
+}
 
 export function meta() {
   return [
@@ -39,11 +63,7 @@ export function meta() {
 export async function loader({ request }: Route.LoaderArgs) {
   const currentUserId = await getCurrentUserId(request);
 
-  if (!currentUserId) {
-    throw data("Select a user from the DevUI panel to edit your details.", {
-      status: 401,
-    });
-  }
+  if (!currentUserId) throw redirectToLogin(request);
 
   const currentUser = db
     .select()
@@ -55,7 +75,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     throw data("User not found.", { status: 404 });
   }
 
-  const pendingChargebacks = db
+  const pendingRefundRequests = db
     .select({
       id: refunds.id,
       courseTitle: courses.title,
@@ -75,7 +95,13 @@ export async function loader({ request }: Route.LoaderArgs) {
     )
     .all();
 
+  const mutes = readMutes(currentUser.id);
+
   return {
+    mutes: getMutableTypes(currentUser.role).map((type) => ({
+      type,
+      muted: mutes[type],
+    })),
     user: {
       id: currentUser.id,
       name: currentUser.name,
@@ -83,7 +109,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       bio: currentUser.bio,
       role: currentUser.role,
     },
-    pendingChargebacks,
+    pendingRefundRequests,
   };
 }
 
@@ -110,6 +136,15 @@ export async function action({ request }: Route.ActionArgs) {
     return data({ errors: parsed.errors }, { status: 400 });
   }
 
+  if (parsed.data.intent === "set-mute") {
+    const { type, muted } = parsed.data;
+    if (!getMutableTypes(currentUser.role).includes(type)) {
+      throw data("Only Instructors can Mute new questions.", { status: 403 });
+    }
+    setMute(currentUser.id, type, muted);
+    return { success: true };
+  }
+
   const { name, bio } = parsed.data;
 
   db
@@ -122,7 +157,7 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function Settings({ loaderData }: Route.ComponentProps) {
-  const { user, pendingChargebacks } = loaderData;
+  const { user, mutes, pendingRefundRequests } = loaderData;
   const fetcher = useFetcher();
   const nameInputRef = useRef<HTMLInputElement>(null);
 
@@ -150,7 +185,7 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
       <div className="mb-8">
         <h1 className="text-3xl font-bold">Settings</h1>
         <p className="mt-1 text-muted-foreground">
-          Update your profile details
+          Update your profile and choose which emails you get
         </p>
       </div>
 
@@ -160,6 +195,7 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
         </CardHeader>
         <CardContent>
           <fetcher.Form method="post" className="space-y-4">
+            <input type="hidden" name="intent" value="save-profile" />
             <div className="space-y-2">
               <Label htmlFor="name">Name</Label>
               <Input
@@ -209,41 +245,107 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
         </CardContent>
       </Card>
 
-      {pendingChargebacks.length > 0 && (
+      <Card className="mt-8 max-w-md">
+        <CardHeader>
+          <h2 className="text-lg font-semibold">Notifications</h2>
+          <p className="text-sm text-muted-foreground">
+            Turn a switch off to Mute that email. Purchase, Team licence, Claim
+            and Refund request emails are always sent.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {mutes.map(({ type, muted }) => (
+            <MuteSwitch key={type} type={type} muted={muted} />
+          ))}
+        </CardContent>
+      </Card>
+
+      {pendingRefundRequests.length > 0 && (
         <Card className="mt-8 max-w-md">
           <CardHeader>
-            <h2 className="text-lg font-semibold">Pending Chargeback</h2>
+            <h2 className="text-lg font-semibold">Refund requests</h2>
             <p className="text-sm text-muted-foreground">
-              {pendingChargebacks.length === 1
-                ? "One chargeback is waiting on us."
-                : `${pendingChargebacks.length} chargebacks are waiting on us.`}
+              {pendingRefundRequests.length === 1
+                ? "One Refund request is Pending."
+                : `${pendingRefundRequests.length} Refund requests are Pending.`}
             </p>
           </CardHeader>
           <CardContent className="space-y-4">
-            {pendingChargebacks.map((chargeback) => (
-              <div key={chargeback.id} className="rounded-md border p-3">
+            {pendingRefundRequests.map((refundRequest) => (
+              <div key={refundRequest.id} className="rounded-md border p-3">
                 <div className="flex items-start justify-between gap-3">
                   <Link
-                    to={`/courses/${chargeback.courseSlug}`}
+                    to={`/courses/${refundRequest.courseSlug}`}
                     className="font-medium hover:underline"
                   >
-                    {chargeback.courseTitle}
+                    {refundRequest.courseTitle}
                   </Link>
                   <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
-                    Pending Chargeback
+                    Pending
                   </span>
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  {formatPrice(chargeback.amountPaid)} · raised{" "}
-                  {new Date(chargeback.requestedAt).toLocaleDateString()}
+                  {formatPrice(refundRequest.amountPaid)} · made{" "}
+                  {new Date(refundRequest.requestedAt).toLocaleDateString()}
                 </p>
-                <p className="mt-2 text-sm">{chargeback.reason}</p>
+                <p className="mt-2 text-sm">{refundRequest.reason}</p>
               </div>
             ))}
           </CardContent>
         </Card>
       )}
     </div>
+  );
+}
+
+/** On means the email is sent. Off means it is Muted. Saves when pressed. */
+function MuteSwitch({ type, muted }: { type: MutableType; muted: boolean }) {
+  const fetcher = useFetcher();
+  const { title, detail } = MUTE_LABELS[type];
+  const saving = fetcher.formData?.get("muted");
+  const isMuted = saving ? saving === "true" : muted;
+
+  return (
+    <fetcher.Form
+      method="post"
+      className="flex items-center justify-between gap-4"
+    >
+      <input type="hidden" name="intent" value="set-mute" />
+      <input type="hidden" name="type" value={type} />
+      <div>
+        <p id={`${type}-title`} className="text-sm font-medium">
+          {title}
+        </p>
+        <p id={`${type}-detail`} className="text-sm text-muted-foreground">
+          {detail}
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <span aria-hidden className="text-xs text-muted-foreground">
+          {isMuted ? "Muted" : "On"}
+        </span>
+        <button
+          type="submit"
+          role="switch"
+          name="muted"
+          value={String(!isMuted)}
+          aria-checked={!isMuted}
+          aria-labelledby={`${type}-title`}
+          aria-describedby={`${type}-detail`}
+          className={cn(
+            "inline-flex h-6 w-11 items-center rounded-full p-0.5 outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            isMuted ? "bg-input" : "bg-primary"
+          )}
+        >
+          <span
+            className={cn(
+              "size-5 rounded-full bg-background shadow-sm transition-transform",
+              !isMuted && "translate-x-5"
+            )}
+          />
+        </button>
+      </div>
+    </fetcher.Form>
   );
 }
 

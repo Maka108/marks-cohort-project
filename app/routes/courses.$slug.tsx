@@ -46,14 +46,16 @@ import { CourseImage } from "~/components/course-image";
 import { UserAvatar } from "~/components/user-avatar";
 import { Textarea } from "~/components/ui/textarea";
 import { data, isRouteErrorResponse } from "react-router";
+import {
+  calendarDay,
+  REFUND_COMPLETED_PERCENT_LIMIT,
+  REFUND_WATCHED_HOURS_LIMIT,
+  refundWindowLastDay,
+} from "~/lib/refund-eligibility";
 import { formatDuration, formatPrice } from "~/lib/utils";
 import { renderMarkdown } from "~/lib/markdown.server";
 import { resolveCountry } from "~/lib/country.server";
-import {
-  calculatePppPrice,
-  getCountryTierInfo,
-  getDiscountForCountry,
-} from "~/lib/ppp";
+import { calculatePppPrice, getCountryTierInfo } from "~/lib/ppp";
 import { parseFormData } from "~/lib/validation";
 import { MAX_RATING, MIN_RATING } from "~/lib/ratings";
 import { StarRating, StarRatingInput } from "~/components/star-rating";
@@ -367,10 +369,6 @@ function rateCourse(userId: number, courseId: number, rating: number) {
     .get();
 }
 
-const CANCEL_WINDOW_DAYS = 14;
-const CANCEL_WATCH_LIMIT_SECONDS = 2 * 60 * 60;
-const CANCEL_COMPLETION_LIMIT = 0.5;
-
 function getPurchaseForCourse(userId: number, courseId: number) {
   return db
     .select()
@@ -431,48 +429,36 @@ function getSecondsWatched(userId: number, lessonIds: number[]) {
   return furthestPerLesson.reduce((total, row) => total + row.furthest, 0);
 }
 
-// Compare whole days, not hours — a purchase at 23:00 should still get its
-// full fourteenth day.
-function asDayString(when: Date) {
-  const year = when.getFullYear();
-  const month = String(when.getMonth() + 1).padStart(2, "0");
-  const day = String(when.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 /**
  * What the learner is offered if they want their money back, or null if this
  * purchase cannot be cancelled.
  */
-function getCancellationOffer(
-  userId: number,
-  course: { id: number; price: number }
-) {
-  const purchase = getPurchaseForCourse(userId, course.id);
+function getCancellationOffer(userId: number, courseId: number) {
+  const purchase = getPurchaseForCourse(userId, courseId);
 
   if (!purchase) return null;
   if (getRequestedRefund(purchase.id)) return null;
 
-  const purchasedDay = asDayString(new Date(purchase.createdAt));
-  const windowEnd = new Date(purchase.createdAt);
-  windowEnd.setDate(windowEnd.getDate() + CANCEL_WINDOW_DAYS);
-  const lastDayInWindow = asDayString(windowEnd);
-  const todayDay = asDayString(new Date());
+  const purchasedDay = calendarDay(new Date(purchase.createdAt));
+  const lastDayInWindow = calendarDay(refundWindowLastDay(purchase.createdAt));
+  const todayDay = calendarDay(new Date());
   const isWithinWindow =
     todayDay >= purchasedDay && todayDay <= lastDayInWindow;
 
   if (!isWithinWindow) return null;
 
-  const lessonIds = getCourseLessonIds(course.id);
+  const lessonIds = getCourseLessonIds(courseId);
 
   if (lessonIds.length > 0) {
     const completedCount = getCompletedLessonCount(userId, lessonIds);
-    if (completedCount / lessonIds.length >= CANCEL_COMPLETION_LIMIT) {
+    const completedPercent = (completedCount / lessonIds.length) * 100;
+    if (completedPercent >= REFUND_COMPLETED_PERCENT_LIMIT) {
       return null;
     }
   }
 
-  if (getSecondsWatched(userId, lessonIds) >= CANCEL_WATCH_LIMIT_SECONDS) {
+  const watchedHours = getSecondsWatched(userId, lessonIds) / 60 / 60;
+  if (watchedHours >= REFUND_WATCHED_HOURS_LIMIT) {
     return null;
   }
 
@@ -486,12 +472,7 @@ function getCancellationOffer(
 
   if (claimedSeat) return null;
 
-  // A purchasing-power price is given back at the price that was paid, not at
-  // the list price of the course.
-  const pppDiscount = getDiscountForCountry(purchase.country);
-  const amount = pppDiscount > 0 ? purchase.amountPaid : course.price;
-
-  return { amount, lastDayInWindow };
+  return { amount: purchase.amountPaid, lastDayInWindow };
 }
 
 const ratingSchema = z.object({
@@ -532,10 +513,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     enrolled = isUserEnrolled(currentUserId, course.id);
 
     if (enrolled) {
-      cancellation = getCancellationOffer(currentUserId, {
-        id: course.id,
-        price: courseWithDetails.price,
-      });
+      cancellation = getCancellationOffer(currentUserId, course.id);
 
       progress = calculateProgress(currentUserId, course.id, false);
 

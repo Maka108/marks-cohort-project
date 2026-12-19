@@ -41,6 +41,7 @@ export default [
       "routes/instructor.$courseId.students.tsx"
     ),
     route("admin/users", "routes/admin.users.tsx"),
+    route("admin/refund-requests", "routes/admin.refund-requests.tsx"),
     route("admin/courses", "routes/admin.courses.tsx"),
     route("admin/categories", "routes/admin.categories.tsx"),
     route("settings", "routes/settings.tsx"),
@@ -49,6 +50,8 @@ export default [
   ]),
   route("signup", "routes/signup.tsx"),
   route("login", "routes/login.tsx"),
+  route("mute", "routes/mute.tsx"),
+  route("mute/one-click", "routes/mute.one-click.ts"),
   route("api/switch-user", "routes/api.switch-user.ts"),
   route("api/logout", "routes/api.logout.ts"),
   route("api/video-tracking", "routes/api.video-tracking.ts"),
