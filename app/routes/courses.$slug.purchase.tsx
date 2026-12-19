@@ -37,7 +37,7 @@ import { data } from "react-router";
 import { formatDuration, formatPrice } from "~/lib/utils";
 import { resolveCountry } from "~/lib/country.server";
 import { calculatePppPrice, getCountryTierInfo, COUNTRIES } from "~/lib/ppp";
-import { notifyPurchase } from "~/lib/notifications.server";
+import { notifyPurchase, notifyTeamLicence } from "~/lib/notifications.server";
 import { parseFormData, parseParams } from "~/lib/validation";
 
 function getCourseBySlug(slug: string) {
@@ -382,7 +382,14 @@ export async function action({ params, request }: Route.ActionArgs) {
   // Team purchase — user does NOT get enrolled themselves
   const { quantity } = parsed.data;
   const totalPrice = pppPrice * quantity;
-  createTeamPurchase(currentUserId, course.id, totalPrice, country, quantity);
+  const { purchase } = createTeamPurchase(
+    currentUserId,
+    course.id,
+    totalPrice,
+    country,
+    quantity
+  );
+  notifyTeamLicence({ purchaseId: purchase.id });
   throw redirect(`/team`);
 }
 

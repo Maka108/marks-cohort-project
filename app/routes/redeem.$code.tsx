@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Route } from "./+types/redeem.$code";
 import { getCurrentUserId } from "~/lib/session";
 import { resolveCountry } from "~/lib/country.server";
+import { notifyClaim } from "~/lib/notifications.server";
 import { parseParams, parseFormData } from "~/lib/validation";
 import { Card, CardContent } from "~/components/ui/card";
 import { Button } from "~/components/ui/button";
@@ -35,7 +36,11 @@ function isUserEnrolled(userId: number, courseId: number) {
 }
 
 type RedeemResult =
-  | { ok: true; enrollment: typeof enrollments.$inferSelect }
+  | {
+      ok: true;
+      enrollment: typeof enrollments.$inferSelect;
+      couponId: number;
+    }
   | { ok: false; error: string };
 
 function redeemCoupon(
@@ -95,7 +100,7 @@ function redeemCoupon(
     .returning()
     .get();
 
-  return { ok: true, enrollment };
+  return { ok: true, enrollment, couponId: coupon.id };
 }
 
 const redeemParamsSchema = z.object({
@@ -181,6 +186,8 @@ export async function action({ params, request }: Route.ActionArgs) {
   if (!result.ok) {
     return data({ error: result.error }, { status: 400 });
   }
+
+  notifyClaim({ couponId: result.couponId });
 
   const course = getCourseById(result.enrollment.courseId);
   if (!course) {
