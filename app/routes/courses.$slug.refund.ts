@@ -17,9 +17,13 @@ import {
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { parseFormData, parseParams } from "~/lib/validation";
 import { getDiscountForCountry } from "~/lib/ppp";
+import {
+  calendarDay,
+  refundWindowLastDay,
+  REFUND_WINDOW_DAYS,
+} from "~/lib/refund-window";
 import { formatPrice } from "~/lib/utils";
 
-const REFUND_WINDOW_DAYS = 14;
 const MAX_WATCHED_HOURS = 2;
 
 const refundParamsSchema = z.object({
@@ -69,20 +73,6 @@ function getOpenRefund(purchaseId: number) {
       )
     )
     .get();
-}
-
-// The fourteen-day window is counted in whole days, not hours — someone who
-// buys at 23:00 should still get the whole of their fourteenth day.
-function calendarDay(when: Date): string {
-  const month = String(when.getMonth() + 1).padStart(2, "0");
-  const day = String(when.getDate()).padStart(2, "0");
-  return `${when.getFullYear()}-${month}-${day}`;
-}
-
-function lastDayOfWindow(purchasedAtIso: string): string {
-  const deadline = new Date(purchasedAtIso);
-  deadline.setDate(deadline.getDate() + REFUND_WINDOW_DAYS);
-  return calendarDay(deadline);
 }
 
 /**
@@ -162,7 +152,8 @@ export async function action({ params, request }: Route.ActionArgs) {
   }
 
   const today = calendarDay(new Date());
-  const withinRefundWindow = today <= lastDayOfWindow(purchase.createdAt);
+  const lastDay = calendarDay(refundWindowLastDay(purchase.createdAt));
+  const withinRefundWindow = today <= lastDay;
 
   if (!withinRefundWindow) {
     throw data(`The ${REFUND_WINDOW_DAYS}-day window has closed.`, {

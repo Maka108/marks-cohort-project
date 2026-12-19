@@ -1,0 +1,10 @@
+/**
+ * Cadence's email Notifications. A route calls one function per event, after
+ * its last save, with the ids of what it saved. The call returns at once and
+ * never throws: the email is built and sent in the background.
+ *
+ * To add an event: write `notifications/<event>.server.tsx` on top of
+ * `notifyInBackground` and export its function here.
+ */
+export { waitForNotifications } from "./notifications/delivery.server";
+export { notifyPurchase } from "./notifications/purchase.server";

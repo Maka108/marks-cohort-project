@@ -46,6 +46,7 @@ import { CourseImage } from "~/components/course-image";
 import { UserAvatar } from "~/components/user-avatar";
 import { Textarea } from "~/components/ui/textarea";
 import { data, isRouteErrorResponse } from "react-router";
+import { calendarDay, refundWindowLastDay } from "~/lib/refund-window";
 import { formatDuration, formatPrice } from "~/lib/utils";
 import { renderMarkdown } from "~/lib/markdown.server";
 import { resolveCountry } from "~/lib/country.server";
@@ -367,7 +368,6 @@ function rateCourse(userId: number, courseId: number, rating: number) {
     .get();
 }
 
-const CANCEL_WINDOW_DAYS = 14;
 const CANCEL_WATCH_LIMIT_SECONDS = 2 * 60 * 60;
 const CANCEL_COMPLETION_LIMIT = 0.5;
 
@@ -431,15 +431,6 @@ function getSecondsWatched(userId: number, lessonIds: number[]) {
   return furthestPerLesson.reduce((total, row) => total + row.furthest, 0);
 }
 
-// Compare whole days, not hours — a purchase at 23:00 should still get its
-// full fourteenth day.
-function asDayString(when: Date) {
-  const year = when.getFullYear();
-  const month = String(when.getMonth() + 1).padStart(2, "0");
-  const day = String(when.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 /**
  * What the learner is offered if they want their money back, or null if this
  * purchase cannot be cancelled.
@@ -453,11 +444,9 @@ function getCancellationOffer(
   if (!purchase) return null;
   if (getRequestedRefund(purchase.id)) return null;
 
-  const purchasedDay = asDayString(new Date(purchase.createdAt));
-  const windowEnd = new Date(purchase.createdAt);
-  windowEnd.setDate(windowEnd.getDate() + CANCEL_WINDOW_DAYS);
-  const lastDayInWindow = asDayString(windowEnd);
-  const todayDay = asDayString(new Date());
+  const purchasedDay = calendarDay(new Date(purchase.createdAt));
+  const lastDayInWindow = calendarDay(refundWindowLastDay(purchase.createdAt));
+  const todayDay = calendarDay(new Date());
   const isWithinWindow =
     todayDay >= purchasedDay && todayDay <= lastDayInWindow;
 

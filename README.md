@@ -100,6 +100,22 @@ You don't need these yet, but you'll be asked for them along the way. Both have 
 | `npm run cherry-pick <slug>` | Cherry-pick a lesson's solution              |
 | `npm run pull`               | Merge the course repo's latest `main` in     |
 
+## Email Settings
+
+Cadence sends Notifications by email through [Resend](https://resend.com/). Locally you don't need to set anything up: real sending is off by default, and each email's recipient, subject and text go to the server log instead.
+
+The settings go in `.env`, which is gitignored. `npm run dev` and `npm start` load it (Node.js v22.9 or later); restart after a change. Tests never read it.
+
+| Setting          | Needed                | What it is                                                                                                                           |
+| ---------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `EMAIL_SENDING`  | No, defaults to `off` | `on` sends real emails. `off` only logs them.                                                                                        |
+| `RESEND_API_KEY` | When sending is on    | Your Resend API key.                                                                                                                 |
+| `EMAIL_FROM`     | When sending is on    | The address emails come from, such as `hello@notifications.example.com`. Its domain must be verified in Resend.                      |
+| `EMAIL_REPLY_TO` | When sending is on    | The address replies go to, such as `support@example.com`.                                                                            |
+| `APP_URL`        | When sending is on    | Cadence's public address, used for links, such as `https://example.com`. When sending is off it defaults to `http://localhost:5173`. |
+
+A wrong or missing setting never blocks anyone using Cadence. The email isn't sent, and the server log has an error starting with `[notifications] Not sent`.
+
 ## Course Structure
 
 The course works through this codebase in eight sections:
