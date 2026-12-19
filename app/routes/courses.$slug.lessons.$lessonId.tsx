@@ -3,6 +3,7 @@ import { Link, useFetcher, useNavigate } from "react-router";
 import { toast } from "sonner";
 import type { Route } from "./+types/courses.$slug.lessons.$lessonId";
 import { getCurrentUserId } from "~/lib/session";
+import { redirectToLogin } from "~/lib/login-redirect";
 import { getAccess, requireContentAccess } from "~/lib/access.server";
 import { renderComment } from "~/lib/comment-markdown.server";
 import {
@@ -59,6 +60,11 @@ import { parseFormData, parseParams } from "~/lib/validation";
 const lessonParamsSchema = z.object({
   slug: z.string().min(1),
   lessonId: z.coerce.number().int(),
+});
+
+// An id that doesn't parse names no comment, so the lesson opens normally.
+const lessonSearchSchema = z.object({
+  comment: z.coerce.number().int().positive().nullable().catch(null),
 });
 
 const markCompleteSchema = z.object({
@@ -401,6 +407,17 @@ function getLessonThread(lessonId: number): ThreadComment[] {
   return topLevel.filter((c) => !c.deleted || c.replies.length > 0);
 }
 
+/** The comment a link names, if the thread still shows it. Otherwise null. */
+function findLinkedCommentId(
+  thread: ThreadComment[],
+  commentId: number | null
+): number | null {
+  const linked = thread
+    .flatMap((question) => [question, ...question.replies])
+    .find((comment) => comment.id === commentId && !comment.deleted);
+  return linked?.id ?? null;
+}
+
 function createComment(
   userId: number,
   lessonId: number,
@@ -688,7 +705,7 @@ function flattenCourseLessons(course: {
   return flat;
 }
 
-export async function loader({ params, request }: Route.LoaderArgs) {
+export async function loader({ params, request, url }: Route.LoaderArgs) {
   const slug = params.slug;
   const lessonId = Number(params.lessonId);
 
@@ -719,6 +736,16 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   // Verify lesson belongs to this course
   if (mod.courseId !== course.id) {
     throw data("Lesson not found in this course", { status: 404 });
+  }
+
+  const { comment: namedCommentId } = lessonSearchSchema.parse({
+    comment: url.searchParams.get("comment"),
+  });
+
+  // Checks the session, not access.userId: login sends anyone with a session
+  // straight back here, so a session for a deleted user would loop.
+  if (namedCommentId !== null && (await getCurrentUserId(request)) === null) {
+    throw redirectToLogin(request);
   }
 
   const access = await getAccess(request, course.id);
@@ -768,9 +795,9 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   // Comments are confidential to the course: only people who can read the
   // lesson can read the discussion on it.
   const instructor = getUserById(course.instructorId);
-  const comments = canViewContent
-    ? await renderThread(getLessonThread(lessonId))
-    : [];
+  const thread = canViewContent ? getLessonThread(lessonId) : [];
+  const comments = await renderThread(thread);
+  const linkedCommentId = findLinkedCommentId(thread, namedCommentId);
 
   // Render lesson content from Markdown to HTML server-side
   const contentHtml = lesson.content
@@ -863,6 +890,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     pppBlockedCountry,
     pppPurchaseCountry,
     comments,
+    linkedCommentId,
     canViewContent,
     canModerate: access.isStaff,
     instructorName: instructor?.name ?? "your instructor",
@@ -1027,6 +1055,7 @@ export default function LessonViewer({ loaderData }: Route.ComponentProps) {
     pppBlockedCountry,
     pppPurchaseCountry,
     comments,
+    linkedCommentId,
     canViewContent,
     canModerate,
     instructorName,
@@ -1244,6 +1273,7 @@ export default function LessonViewer({ loaderData }: Route.ComponentProps) {
           {canViewContent && (
             <CommentThread
               comments={comments}
+              linkedCommentId={linkedCommentId}
               currentUserId={currentUserId}
               canModerate={canModerate}
               canPost
