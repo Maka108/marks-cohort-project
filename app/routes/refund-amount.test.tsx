@@ -4,6 +4,8 @@ import { renderToString } from "react-dom/server";
 import { createRoutesStub, RouterContextProvider } from "react-router";
 import * as schema from "~/db/schema";
 import { setCurrentUserId } from "~/lib/session";
+import { waitForNotifications } from "~/lib/notifications.server";
+import { fakeResend } from "~/test/resend";
 import { createTestDb, seedBaseData } from "~/test/setup";
 
 const database = vi.hoisted(() => ({
@@ -25,16 +27,20 @@ const NEW_LIST_PRICE = 15000;
 
 let testDb: ReturnType<typeof createTestDb>;
 let base: ReturnType<typeof seedBaseData>;
+let resend: ReturnType<typeof fakeResend>;
 
 beforeEach(() => {
   testDb = createTestDb();
   database.current = testDb;
   base = seedBaseData(testDb);
   setCoursePrice(LIST_PRICE);
+  resend = fakeResend();
 });
 
-afterEach(() => {
-  vi.restoreAllMocks();
+afterEach(async () => {
+  await waitForNotifications();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 function setCoursePrice(price: number) {
@@ -132,21 +138,19 @@ describe("Refund amount after the course's price changes", () => {
   ])(
     "is what the Learner paid in the Refund request, $name",
     async ({ country, paid, shown }) => {
-      const log = vi.spyOn(console, "log").mockImplementation(() => {});
       buyCourse({ amountPaid: paid, country });
       setCoursePrice(NEW_LIST_PRICE);
 
       await makeRefundRequest();
 
-      // The server log is the only place the action states the amount today.
-      expect(log.mock.calls.flat().join("\n")).toContain(shown);
+      const [email] = await resend.emails();
+      expect(email.text).toContain(shown);
     }
   );
 });
 
 describe("Pending Refund request on the settings page", () => {
   it("uses the glossary names and shows the amount the Learner paid", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
     buyCourse({ amountPaid: 10000, country: "US" });
     await makeRefundRequest();
     setCoursePrice(NEW_LIST_PRICE);
