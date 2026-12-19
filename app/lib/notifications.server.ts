@@ -6,5 +6,6 @@
  * To add an event: write `notifications/<event>.server.tsx` on top of
  * `notifyInBackground` and export its function here.
  */
+export { notifyComment } from "./notifications/comment.server";
 export { waitForNotifications } from "./notifications/delivery.server";
 export { notifyPurchase } from "./notifications/purchase.server";
