@@ -92,6 +92,10 @@ _Avoid_: Cancellation, ban, removal
 An email Cadence sends to a Learner, Instructor or Admin about something that happened to them.
 _Avoid_: Alert, message, toast
 
+**Mute**:
+A person's choice to stop getting one type of Notification. Only new question and reply Notifications can be muted; Purchase, Team licence, Claim and Refund request Notifications are always sent.
+_Avoid_: Unsubscribe, opt out, disable
+
 ### Reserved terms
 
 **Chargeback**:
