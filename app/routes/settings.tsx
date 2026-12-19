@@ -3,6 +3,7 @@ import { useFetcher } from "react-router";
 import { toast } from "sonner";
 import { z } from "zod";
 import type { Route } from "./+types/settings";
+import { redirectToLogin } from "~/lib/login-redirect";
 import { getCurrentUserId } from "~/lib/session";
 import { parseFormData } from "~/lib/validation";
 import { Card, CardContent, CardHeader } from "~/components/ui/card";
@@ -39,11 +40,7 @@ export function meta() {
 export async function loader({ request }: Route.LoaderArgs) {
   const currentUserId = await getCurrentUserId(request);
 
-  if (!currentUserId) {
-    throw data("Select a user from the DevUI panel to edit your details.", {
-      status: 401,
-    });
-  }
+  if (!currentUserId) throw redirectToLogin(request);
 
   const currentUser = db
     .select()

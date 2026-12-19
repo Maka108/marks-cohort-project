@@ -8,3 +8,4 @@
  */
 export { waitForNotifications } from "./notifications/delivery.server";
 export { notifyPurchase } from "./notifications/purchase.server";
+export { notifyRefundRequest } from "./notifications/refund-request.server";
