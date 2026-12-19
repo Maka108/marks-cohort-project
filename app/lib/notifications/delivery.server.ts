@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { render } from "react-email";
-import { Resend } from "resend";
+import { Resend, type CreateEmailOptions } from "resend";
+import { z } from "zod";
 import { readEmailSettings } from "./settings.server";
 
 /** What happened, and the id of the saved record it happened to. */
@@ -23,6 +24,29 @@ export type Notification = {
   recipient: { id: number; email: string };
   compose: (linkTo: LinkTo) => NotificationEmail;
 };
+
+const RETRY_PAUSE_MS = 1000;
+
+// The SDK passes on whatever JSON came back with a failed response, so an
+// error isn't sure to have the fields its types promise.
+const UNNAMED = "unnamed_error";
+const faultSchema = z
+  .object({
+    name: z.string().catch(UNNAMED),
+    message: z.string().catch("No message"),
+    statusCode: z.number().nullish().catch(null),
+  })
+  .catch({ name: UNNAMED, message: "No message" });
+
+type Fault = z.infer<typeof faultSchema>;
+
+/** The names a network fault or a 5xx can have when no status came with it. */
+const BRIEF_WITHOUT_STATUS = new Set([
+  "application_error", // The SDK got no usable answer.
+  "internal_server_error",
+  "TypeError", // `fetch` got no answer, and the SDK let it through.
+  UNNAMED, // Not from Resend itself, but from a gateway in front of it.
+]);
 
 const inProgress = new Set<Promise<void>>();
 
@@ -60,7 +84,7 @@ async function prepareAndSend(
     await Promise.all(
       notifications.map(async (notification) => {
         try {
-          await send(notification);
+          await send(source, notification);
         } catch (error) {
           logFailure(source, error, notification.recipient.email);
         }
@@ -71,12 +95,15 @@ async function prepareAndSend(
   }
 }
 
-async function send({ recipient, compose }: Notification) {
+async function send(
+  source: NotificationSource,
+  { recipient, compose }: Notification
+) {
   const settings = readEmailSettings();
-  const email = compose((path) => new URL(path, settings.appUrl).href);
-  const subject = toSingleLine(email.subject);
-  const html = await render(email.body);
-  const text = await render(email.body, { plainText: true });
+  const content = compose((path) => new URL(path, settings.appUrl).href);
+  const subject = toSingleLine(content.subject);
+  const html = await render(content.body);
+  const text = await render(content.body, { plainText: true });
 
   if (!settings.sending) {
     console.log(
@@ -86,18 +113,49 @@ async function send({ recipient, compose }: Notification) {
     return;
   }
 
-  const senderName = toSenderName(email.senderName ?? "Cadence Notifications");
-  const { error } = await new Resend(settings.apiKey).emails.send({
+  const senderName = toSenderName(
+    content.senderName ?? "Cadence Notifications"
+  );
+  const resend = new Resend(settings.apiKey);
+  const email = {
     from: `"${senderName}" <${settings.from}>`,
     to: recipient.email,
     replyTo: settings.replyTo,
     subject,
     html,
     text,
-  });
+  };
+  // Resend drops a repeat of a key, so a retry can't arrive as a second copy.
+  const idempotencyKey = `${source.event}/${source.recordId}/${recipient.id}`;
+  const attempt = () => attemptSend(resend, email, idempotencyKey);
 
-  // The SDK returns most faults instead of throwing them.
-  if (error) throw new Error(`Resend: ${error.name}: ${error.message}`);
+  let fault = await attempt();
+  if (fault && isBrief(fault)) {
+    await new Promise((resolve) => setTimeout(resolve, RETRY_PAUSE_MS));
+    fault = await attempt();
+  }
+  if (fault) throw new Error(`Resend: ${fault.name}: ${fault.message}`);
+}
+
+/** Returns what went wrong, or null once Resend has taken the email. */
+async function attemptSend(
+  resend: Resend,
+  email: CreateEmailOptions,
+  idempotencyKey: string
+): Promise<Fault | null> {
+  try {
+    const { data, error } = await resend.emails.send(email, { idempotencyKey });
+    return data ? null : faultSchema.parse(error);
+  } catch (error) {
+    return faultSchema.parse(error);
+  }
+}
+
+/** Whether a fault is likely to be gone after a short pause. */
+function isBrief({ name, statusCode }: Fault) {
+  if (name === "rate_limit_exceeded") return true;
+  if (statusCode) return statusCode >= 500;
+  return BRIEF_WITHOUT_STATUS.has(name);
 }
 
 /** Line breaks and control characters would end an email header early. */

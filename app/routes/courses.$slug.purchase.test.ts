@@ -8,6 +8,7 @@ vi.mock("react-email", async (importOriginal) => {
 
 import { eq } from "drizzle-orm";
 import { render } from "react-email";
+import { Resend } from "resend";
 import { courses, enrollments, purchases, users } from "~/db/schema";
 import { waitForNotifications } from "~/lib/notifications.server";
 import { visit } from "~/test/browser";
@@ -33,6 +34,15 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
+
+/** Skips every `setTimeout` pause, so a retry doesn't slow the tests down. */
+function skipPauses() {
+  vi.useFakeTimers({
+    toFake: ["Date", "setTimeout", "clearTimeout"],
+    now: new Date(),
+  });
+  vi.setTimerTickMode("nextTimerAsync");
+}
 
 function buy(options: { country?: string; intent?: string } = {}) {
   return visit("/courses/:slug/purchase", purchaseRoute, {
@@ -184,6 +194,7 @@ describe("Purchase Notification", () => {
       "still saves the Purchase and logs an error: %s",
       async (_name, breakSending, reason) => {
         const logError = vi.spyOn(console, "error").mockReturnValue();
+        skipPauses();
         breakSending();
 
         const response = await buy();
@@ -200,6 +211,138 @@ describe("Purchase Notification", () => {
         expect(message).toContain(reason);
         expect(message).not.toMatch(/re_test_key|re_secret/);
       }
+    );
+  });
+
+  describe("when Resend has a brief fault", () => {
+    it("pauses, then sends once more with the same idempotency key", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const logError = vi.spyOn(console, "error").mockReturnValue();
+      const firstTry = new Promise<void>((resolve) => {
+        resend.respond.mockImplementationOnce(async () => {
+          resolve();
+          throw new TypeError("fetch failed");
+        });
+      });
+
+      const response = await buy();
+      await firstTry;
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(response.location).toBe("/courses/test-course/welcome");
+      expect(resend.respond).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(5000);
+      const [first, second, ...others] = await resend.emails();
+      expect(others).toHaveLength(0);
+      expect(first.requestHeaders.get("Idempotency-Key")).toBe(
+        `purchase/1/${base.user.id}`
+      );
+      expect(second.requestHeaders.get("Idempotency-Key")).toBe(
+        `purchase/1/${base.user.id}`
+      );
+      expect(second.html).toBe(first.html);
+      expect(logError).not.toHaveBeenCalled();
+    });
+
+    const briefFaults: [string, () => Promise<Response>][] = [
+      [
+        "a 5xx from Resend",
+        async () =>
+          Response.json(
+            {
+              statusCode: 500,
+              name: "internal_server_error",
+              message: "An unexpected error occurred",
+            },
+            { status: 500 }
+          ),
+      ],
+      [
+        "a 5xx page from a gateway",
+        async () => new Response("<h1>Bad gateway</h1>", { status: 502 }),
+      ],
+      [
+        "a 5xx that doesn't name its error",
+        async () =>
+          Response.json({ message: "Service unavailable" }, { status: 503 }),
+      ],
+      [
+        "the rate limit",
+        async () =>
+          Response.json(
+            {
+              statusCode: 429,
+              name: "rate_limit_exceeded",
+              message: "Too many requests",
+            },
+            { status: 429 }
+          ),
+      ],
+      [
+        "a network fault",
+        async () => {
+          throw new TypeError("fetch failed");
+        },
+      ],
+    ];
+
+    it.each(briefFaults)(
+      "gives up after one retry, logs it and keeps the Purchase: %s",
+      async (_name, fault) => {
+        skipPauses();
+        const logError = vi.spyOn(console, "error").mockReturnValue();
+        resend.respond.mockImplementation(fault);
+
+        const response = await buy();
+
+        expect(response.location).toBe("/courses/test-course/welcome");
+        expect(await resend.emails()).toHaveLength(2);
+        expect(db.select().from(purchases).all()).toHaveLength(1);
+        expect(logError).toHaveBeenCalledOnce();
+        expect(logError.mock.calls[0][0]).toContain(
+          "event=purchase record=1 recipient=test@example.com"
+        );
+      }
+    );
+
+    // The SDK catches network faults today, so only a stand-in can throw one.
+    it("retries a fault the SDK throws instead of returning", async () => {
+      skipPauses();
+      const logError = vi.spyOn(console, "error").mockReturnValue();
+      vi.spyOn(Resend.prototype, "post").mockRejectedValueOnce(
+        new TypeError("fetch failed")
+      );
+
+      await buy();
+
+      expect(await resend.emails()).toHaveLength(1);
+      expect(logError).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    ["daily_quota_exceeded", 429],
+    ["monthly_quota_exceeded", 429],
+    ["validation_error", 422],
+    ["invalid_idempotent_request", 409],
+  ])("logs %s without a retry", async (name, statusCode) => {
+    skipPauses();
+    const logError = vi.spyOn(console, "error").mockReturnValue();
+    resend.respond.mockImplementation(async () =>
+      Response.json(
+        { statusCode, name, message: "Not today" },
+        { status: statusCode }
+      )
+    );
+
+    const response = await buy();
+
+    expect(response.location).toBe("/courses/test-course/welcome");
+    expect(await resend.emails()).toHaveLength(1);
+    expect(logError).toHaveBeenCalledOnce();
+    expect(logError.mock.calls[0][0]).toContain(
+      `event=purchase record=1 recipient=test@example.com: Resend: ${name}`
     );
   });
 
