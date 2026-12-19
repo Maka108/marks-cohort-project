@@ -5,7 +5,12 @@ import { readEmailSettings } from "./settings.server";
 
 /** What happened, and the id of the saved record it happened to. */
 export type NotificationSource = {
-  event: "purchase" | "team-licence" | "claim";
+  event:
+    | "purchase"
+    | "team-licence"
+    | "claim"
+    | "refund-request-learner"
+    | "refund-request-admin";
   recordId: number;
 };
 

@@ -10,3 +10,4 @@ export { notifyClaim } from "./notifications/claim.server";
 export { waitForNotifications } from "./notifications/delivery.server";
 export { notifyPurchase } from "./notifications/purchase.server";
 export { notifyTeamLicence } from "./notifications/team-licence.server";
+export { notifyRefundRequest } from "./notifications/refund-request.server";

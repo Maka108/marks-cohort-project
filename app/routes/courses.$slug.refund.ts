@@ -21,7 +21,7 @@ import {
   refundWindowLastDay,
   REFUND_WINDOW_DAYS,
 } from "~/lib/refund-window";
-import { formatPrice } from "~/lib/utils";
+import { notifyRefundRequest } from "~/lib/notifications.server";
 
 const MAX_WATCHED_HOURS = 2;
 
@@ -72,32 +72,6 @@ function getOpenRefund(purchaseId: number) {
       )
     )
     .get();
-}
-
-/**
- * The confirmation the learner gets in their inbox. There is no mail
- * transport wired up yet, so the built message goes to the server log.
- */
-function buildReversalEmail(input: {
-  learnerName: string;
-  learnerEmail: string;
-  courseTitle: string;
-  amount: number;
-}) {
-  return {
-    to: input.learnerEmail,
-    subject: `Reversal requested — ${input.courseTitle}`,
-    body: [
-      `Hi ${input.learnerName},`,
-      "",
-      `We have your Reversal request for "${input.courseTitle}".`,
-      `The Reversal is for ${formatPrice(input.amount)}, the amount you paid.`,
-      "",
-      "Our team reviews every Reversal by hand. You do not need to do anything else — we will email you again when it is done.",
-      "",
-      "— The Cadence team",
-    ].join("\n"),
-  };
 }
 
 export async function action({ params, request }: Route.ActionArgs) {
@@ -197,7 +171,7 @@ export async function action({ params, request }: Route.ActionArgs) {
     return data({ errors: parsed.errors }, { status: 400 });
   }
 
-  db
+  const refundRequest = db
     .insert(refunds)
     .values({
       purchaseId: purchase.id,
@@ -207,16 +181,7 @@ export async function action({ params, request }: Route.ActionArgs) {
     .returning()
     .get();
 
-  const email = buildReversalEmail({
-    learnerName: learner.name,
-    learnerEmail: learner.email,
-    courseTitle: course.title,
-    amount: purchase.amountPaid,
-  });
-
-  console.log(
-    `[email] to=${email.to} subject=${email.subject}\n${email.body}`
-  );
+  notifyRefundRequest({ refundRequestId: refundRequest.id });
 
   return redirect("/settings");
 }
