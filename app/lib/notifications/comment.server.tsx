@@ -9,6 +9,7 @@ import {
   users,
   UserRole,
 } from "~/db/schema";
+import type { MutableType } from "~/lib/mute.server";
 import { notifyInBackground, type Notification } from "./delivery.server";
 import { Note } from "./note";
 
@@ -73,6 +74,7 @@ function questionNotifications(comment: CommentFacts): Notification[] {
 
   return [
     commentNotification(comment, instructor, {
+      mutableType: "newQuestion",
       subject: `Question on "${lessonTitle}"`,
       intro: `${author.name} asked this on "${lessonTitle}" in ${courseTitle}:`,
       linkText: "Answer on the lesson page",
@@ -89,6 +91,7 @@ function replyNotifications(
 
   return [
     commentNotification(comment, asker, {
+      mutableType: "reply",
       subject: `Re: your question on "${lessonTitle}"`,
       intro: `${author.name} replied to your question on "${lessonTitle}":`,
       linkText: "See it on the lesson page",
@@ -100,10 +103,16 @@ function replyNotifications(
 function commentNotification(
   { id, body, author, courseSlug, lessonId }: CommentFacts,
   recipient: Recipient,
-  wording: { subject: string; intro: string; linkText: string }
+  wording: {
+    mutableType: MutableType;
+    subject: string;
+    intro: string;
+    linkText: string;
+  }
 ): Notification {
   return {
     recipient,
+    mutableType: wording.mutableType,
     compose: (linkTo) => ({
       senderName: `${author.name} via Cadence`,
       subject: wording.subject,

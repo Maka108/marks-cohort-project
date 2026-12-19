@@ -4,6 +4,12 @@ import { toast } from "sonner";
 import { z } from "zod";
 import type { Route } from "./+types/settings";
 import { redirectToLogin } from "~/lib/login-redirect";
+import {
+  MUTABLE_TYPES,
+  readMutes,
+  setMute,
+  type MutableType,
+} from "~/lib/mute.server";
 import { getCurrentUserId } from "~/lib/session";
 import { parseFormData } from "~/lib/validation";
 import { Card, CardContent, CardHeader } from "~/components/ui/card";
@@ -23,12 +29,38 @@ import { AlertTriangle } from "lucide-react";
 import { data, isRouteErrorResponse, Link } from "react-router";
 import { db } from "~/db";
 import { and, eq } from "drizzle-orm";
-import { formatPrice } from "~/lib/utils";
+import { cn, formatPrice } from "~/lib/utils";
 
-const settingsSchema = z.object({
-  name: z.string().trim().min(1, "Name cannot be empty."),
-  bio: z.string().trim().optional(),
-});
+const settingsSchema = z.discriminatedUnion("intent", [
+  z.object({
+    intent: z.literal("save-profile"),
+    name: z.string().trim().min(1, "Name cannot be empty."),
+    bio: z.string().trim().optional(),
+  }),
+  z.object({
+    intent: z.literal("set-mute"),
+    type: z.enum(MUTABLE_TYPES),
+    muted: z.enum(["true", "false"]).transform((value) => value === "true"),
+  }),
+]);
+
+const MUTE_LABELS: Record<MutableType, { title: string; detail: string }> = {
+  newQuestion: {
+    title: "New questions",
+    detail: "When someone asks a question on one of your courses.",
+  },
+  reply: {
+    title: "Replies",
+    detail: "When someone replies to a question you asked.",
+  },
+};
+
+/** Only Instructors are sent questions, so only they can Mute them. */
+function getMutableTypes(role: UserRole) {
+  return MUTABLE_TYPES.filter(
+    (type) => type !== "newQuestion" || role === UserRole.Instructor
+  );
+}
 
 export function meta() {
   return [
@@ -72,7 +104,13 @@ export async function loader({ request }: Route.LoaderArgs) {
     )
     .all();
 
+  const mutes = readMutes(currentUser.id);
+
   return {
+    mutes: getMutableTypes(currentUser.role).map((type) => ({
+      type,
+      muted: mutes[type],
+    })),
     user: {
       id: currentUser.id,
       name: currentUser.name,
@@ -107,6 +145,15 @@ export async function action({ request }: Route.ActionArgs) {
     return data({ errors: parsed.errors }, { status: 400 });
   }
 
+  if (parsed.data.intent === "set-mute") {
+    const { type, muted } = parsed.data;
+    if (!getMutableTypes(currentUser.role).includes(type)) {
+      throw data("Only Instructors can Mute new questions.", { status: 403 });
+    }
+    setMute(currentUser.id, type, muted);
+    return { success: true };
+  }
+
   const { name, bio } = parsed.data;
 
   db
@@ -119,7 +166,7 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function Settings({ loaderData }: Route.ComponentProps) {
-  const { user, pendingRefundRequests } = loaderData;
+  const { user, mutes, pendingRefundRequests } = loaderData;
   const fetcher = useFetcher();
   const nameInputRef = useRef<HTMLInputElement>(null);
 
@@ -147,7 +194,7 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
       <div className="mb-8">
         <h1 className="text-3xl font-bold">Settings</h1>
         <p className="mt-1 text-muted-foreground">
-          Update your profile details
+          Update your profile and choose which emails you get
         </p>
       </div>
 
@@ -157,6 +204,7 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
         </CardHeader>
         <CardContent>
           <fetcher.Form method="post" className="space-y-4">
+            <input type="hidden" name="intent" value="save-profile" />
             <div className="space-y-2">
               <Label htmlFor="name">Name</Label>
               <Input
@@ -206,6 +254,21 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
         </CardContent>
       </Card>
 
+      <Card className="mt-8 max-w-md">
+        <CardHeader>
+          <h2 className="text-lg font-semibold">Notifications</h2>
+          <p className="text-sm text-muted-foreground">
+            Turn a switch off to Mute that email. Emails about money and access
+            are always sent.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {mutes.map(({ type, muted }) => (
+            <MuteSwitch key={type} type={type} muted={muted} />
+          ))}
+        </CardContent>
+      </Card>
+
       {pendingRefundRequests.length > 0 && (
         <Card className="mt-8 max-w-md">
           <CardHeader>
@@ -241,6 +304,57 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
         </Card>
       )}
     </div>
+  );
+}
+
+/** On means the email is sent. Off means it is Muted. Saves when pressed. */
+function MuteSwitch({ type, muted }: { type: MutableType; muted: boolean }) {
+  const fetcher = useFetcher();
+  const { title, detail } = MUTE_LABELS[type];
+  const saving = fetcher.formData?.get("muted");
+  const isMuted = saving ? saving === "true" : muted;
+
+  return (
+    <fetcher.Form
+      method="post"
+      className="flex items-center justify-between gap-4"
+    >
+      <input type="hidden" name="intent" value="set-mute" />
+      <input type="hidden" name="type" value={type} />
+      <div>
+        <p id={`${type}-title`} className="text-sm font-medium">
+          {title}
+        </p>
+        <p id={`${type}-detail`} className="text-sm text-muted-foreground">
+          {detail}
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <span aria-hidden className="text-xs text-muted-foreground">
+          {isMuted ? "Muted" : "On"}
+        </span>
+        <button
+          type="submit"
+          role="switch"
+          name="muted"
+          value={String(!isMuted)}
+          aria-checked={!isMuted}
+          aria-labelledby={`${type}-title`}
+          aria-describedby={`${type}-detail`}
+          className={cn(
+            "inline-flex h-6 w-11 items-center rounded-full p-0.5 outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            isMuted ? "bg-input" : "bg-primary"
+          )}
+        >
+          <span
+            className={cn(
+              "size-5 rounded-full bg-background shadow-sm transition-transform",
+              !isMuted && "translate-x-5"
+            )}
+          />
+        </button>
+      </div>
+    </fetcher.Form>
   );
 }
 

@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { render } from "react-email";
 import { Resend, type CreateEmailOptions } from "resend";
 import { z } from "zod";
+import { readMutes, type MutableType } from "~/lib/mute.server";
 import { readEmailSettings } from "./settings.server";
 
 /** What happened, and the id of the saved record it happened to. */
@@ -28,6 +29,8 @@ export type LinkTo = (path: string) => string;
 
 export type Notification = {
   recipient: { id: number; email: string };
+  /** Set when the recipient can Mute this email. Left out, it always goes. */
+  mutableType?: MutableType;
   compose: (linkTo: LinkTo) => NotificationEmail;
 };
 
@@ -103,13 +106,16 @@ async function prepareAndSend(
 
 async function send(
   source: NotificationSource,
-  { recipient, compose }: Notification
+  { recipient, mutableType, compose }: Notification
 ) {
   const settings = readEmailSettings();
   const content = compose((path) => new URL(path, settings.appUrl).href);
   const subject = toSingleLine(content.subject);
   const html = await render(content.body);
   const text = await render(content.body, { plainText: true });
+
+  // Last, so a person who Mutes while the email is being built is heard.
+  if (mutableType && readMutes(recipient.id)[mutableType]) return;
 
   if (!settings.sending) {
     console.log(
